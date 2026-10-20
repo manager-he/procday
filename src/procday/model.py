@@ -1,0 +1,115 @@
+from typing import List, Optional
+from sqlalchemy import ForeignKey, String, Enum, DateTime, func
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+from datetime import datetime, date, time
+
+
+class Base(DeclarativeBase):
+    pass
+
+# Base.metadata
+
+class User(Base):
+    __tablename__ = "user_profile"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(30))
+    email: Mapped[Optional[str]] = mapped_column(String(100), unique=True)
+    address: Mapped[Optional[str]] = mapped_column(String(254))
+
+class Tag(Base):
+    __tablename__ = "tag"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(30), unique=True)
+
+class ItemTag(Base):
+    __tablename__ = "item_tag"
+    item_id: Mapped[int] = mapped_column(ForeignKey("item.id", ondelete="CASCADE"), primary_key=True)
+    tag_id: Mapped[int] = mapped_column(ForeignKey("tag.id", ondelete="CASCADE"), primary_key=True)
+
+
+class Recurrence(Base):
+    __tablename__ = "recurrence"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    frequency: Mapped[str] = mapped_column(
+        Enum("daily", "weekly", "monthly", "yearly", name="recurrence_frequency"),
+        default="weekly",
+        nullable=False
+    )
+    interval: Mapped[int] = mapped_column(default=1, nullable=False)
+    end_date: Mapped[Optional[date]]
+    max_occurrences: Mapped[Optional[int]]
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now()
+    )
+    modified_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now()
+    )
+    items: Mapped[List["Item"]] = relationship(
+        back_populates="recurrence",
+        cascade="all, delete-orphan"
+    )
+
+class Item(Base):
+    __tablename__ = "item"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("user_profile.id"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now()
+    )
+    modified_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now()
+    )
+    title: Mapped[str]
+    description: Mapped[Optional[str]]
+    item_type: Mapped[str] = mapped_column(
+        Enum("task", "event", name = "item_type")
+    )
+    begin_date: Mapped[Optional[date]]
+    begin_time: Mapped[Optional[time]]
+    end_date: Mapped[Optional[date]]
+    end_time: Mapped[Optional[time]]
+    status: Mapped[str] = mapped_column(
+        Enum("todo", "missed", "in progress", "completed", name = "item_status"),
+        default="todo"
+    )
+    recurrence_id: Mapped[Optional[int]] = mapped_column(ForeignKey("recurrence.id"))
+    recurrence: Mapped[Optional["Recurrence"]] = relationship(
+        back_populates="items"
+    )
+    tags: Mapped[List["Tag"]] = relationship(secondary="item_tag")
+    __mapper_args__ = {"polymorphic_on": item_type}
+
+
+class Task(Item):
+    __tablename__ = "task"
+    id: Mapped[int] = mapped_column(
+        ForeignKey("item.id", ondelete="CASCADE"),
+        primary_key=True
+    )
+    priority: Mapped[int] = mapped_column(default=4)
+    __mapper_args__ = {"polymorphic_identity": "task"}
+
+class Event(Item):
+    __tablename__ = "event"
+    id: Mapped[int] = mapped_column(
+        ForeignKey("item.id", ondelete="CASCADE"),
+        primary_key=True
+    )
+    location: Mapped[str]
+    event_url: Mapped[str]
+    __mapper_args__ = {"polymorphic_identity": "event"}
+
+
+if __name__ == '__main__':
+    print("--- Registered Tables and Columns ---")
+    for table_name, table_obj in Base.metadata.tables.items():
+        print(f"Table: {table_name}")
+        
+        # Access columns via the .c (or .columns) collection
+        for column in table_obj.c:
+            print(f"  - Column: {column.name} ({column.type})")
