@@ -1,5 +1,5 @@
 from typing import List, Optional
-from sqlalchemy import ForeignKey, String, Enum, DateTime, func
+from sqlalchemy import ForeignKey, String, Text, Enum, DateTime, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from datetime import datetime, date, time
 
@@ -64,8 +64,8 @@ class Item(Base):
         server_default=func.now(),
         onupdate=func.now()
     )
-    title: Mapped[str]
-    description: Mapped[Optional[str]]
+    title: Mapped[str] = mapped_column(String(255))
+    description: Mapped[Optional[str]] = mapped_column(Text)
     item_type: Mapped[str] = mapped_column(
         Enum("task", "event", name = "item_type")
     )
@@ -100,8 +100,8 @@ class Event(Item):
         ForeignKey("item.id", ondelete="CASCADE"),
         primary_key=True
     )
-    location: Mapped[str]
-    event_url: Mapped[str]
+    location: Mapped[Optional[str]] = mapped_column(String(255))
+    event_url: Mapped[Optional[str]] = mapped_column(String(500))
     __mapper_args__ = {"polymorphic_identity": "event"}
 
 

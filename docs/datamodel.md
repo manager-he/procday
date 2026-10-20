@@ -1,4 +1,20 @@
 
+# Mysql
+
+use docker to create mysql server
+
+there is a container named mysql-docker with port mapping to 3306 and root pw is procnow. There are two database: test_db and my_db
+
+```
+docker start mysql-docker
+
+# use iteractive mode to execute plain sql
+docker exec -it mysql-docker mysql -u root -p
+```
+
+mysql is not vount to local folder, so db will gone if container is removed.
+
+
 # Schema
 
 [data model definition using sqlalchemy](../src/procday/model.py)

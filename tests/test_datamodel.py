@@ -1,18 +1,33 @@
 from datetime import date, time
 
 import pytest
-from sqlalchemy import create_engine, inspect, select
+from sqlalchemy import create_engine, inspect, select, MetaData
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import OperationalError
 
 from procday.model import Base, Event, Item, Recurrence, Tag, Task, User
 
+MYSQL_URL = "mysql+pymysql://root:procnow@localhost:3306/test_db"
 
 @pytest.fixture
 def engine():
-    test_engine = create_engine("sqlite://")
-    Base.metadata.create_all(test_engine)
-    yield test_engine
-    test_engine.dispose()
+    try:
+        engine = create_engine(MYSQL_URL)
+        with engine.connect() as connection:
+            connection.exec_driver_sql("SET FOREIGN_KEY_CHECKS=0")
+            metadata = MetaData()
+            metadata.reflect(bind=connection)
+            metadata.drop_all(connection)
+            connection.exec_driver_sql("SET FOREIGN_KEY_CHECKS=1")
+            print("MySQL is running. Using MySQL test_db for tests. Clean before use")
+            
+    except OperationalError:
+        print("MySQL connection failed. Falling back to SQLite.")
+        engine = create_engine("sqlite://")
+
+    Base.metadata.create_all(engine)
+    yield engine
+    engine.dispose()
 
 
 def test_build_tables(engine):
@@ -102,7 +117,7 @@ def test_insert_item_with_recurrence_and_tag(engine):
             item_type="task",
             status="todo",
             recurrence=Recurrence(),
-            tags=[Tag(name="school")],
+            tags=[Tag(name="work")],
             priority=1,
         )
         user_id = spongebob.id
@@ -119,7 +134,7 @@ def test_insert_item_with_recurrence_and_tag(engine):
         assert saved_item.user_id == user_id
         assert saved_item.recurrence is not None
         assert saved_item.recurrence.frequency == "weekly"
-        assert [tag.name for tag in saved_item.tags] == ["school"]
+        assert [tag.name for tag in saved_item.tags] == ["work"]
 
 
 def test_user_workflow(engine):
