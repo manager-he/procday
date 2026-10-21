@@ -2,10 +2,20 @@ from procday.domain.user import User
 from typing import Optional
 from .interface import UserRepository
 
+cache_for_memory_repo = {}
+
 class InMemoryUserRepository(UserRepository):
     def __init__(self) -> None:
         super().__init__()
-        self._users = {}
+
+    def __enter__(self):
+        if 'user' not in cache_for_memory_repo:
+            cache_for_memory_repo['user'] = {}
+        self._users = cache_for_memory_repo['user']
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        pass
 
     def create(self, user: User) -> bool:
         if self.get(user_id=user.id) is None:

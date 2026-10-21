@@ -1,17 +1,19 @@
 from procday.console import Console
-from procday.persistence.memory import InMemoryUserRepository
+from procday.persistence.factory import PersistenceFactory
+from procday.persistence.db import DBUserRepository
 from procday.service.service import Service
 from procday.domain.user import User
-repo = InMemoryUserRepository()
+
+url = "sqlite://"
+
 
 def main():
-    u1 = User(1, "name1")
-    u2 = User(2, "name2")
-    u3 = User(3, "name3")
-    repo.create(u1)
-    repo.create(u2)
-    repo.create(u3)
 
-    service = Service(repo)
+    repo_factory = PersistenceFactory()
+    repo_factory.config_db(url, echo = True)
+    service = Service(repo_factory, from_db=True)
+    service.create_user('name1', uid=1)
+    service.create_user('name2', uid=2)
+    service.create_user('name3', uid=3)
     ui = Console(service)
     ui.run()

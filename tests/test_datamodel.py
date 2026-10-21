@@ -5,7 +5,7 @@ from sqlalchemy import create_engine, inspect, select, MetaData
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import OperationalError
 
-from procday.model import Base, Event, Item, Recurrence, Tag, Task, User
+from procday.database.dbmodel import Base, Event, Item, Recurrence, Tag, Task, User
 
 MYSQL_URL = "mysql+pymysql://root:procnow@localhost:3306/test_db"
 

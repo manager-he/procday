@@ -7,3 +7,9 @@
 4. **Persistence** — Use Repository Pattern Design to determine how data is stored, loaded and updated. It offers interface for abstract data access object (create, update, delete, get) [](../src/procday/persistence/interface.py)
 3. **Domain** — Defines shared dataclass, transmitted accross layers. It contains the core data features relected on dataset.
 
+
+## Life Circle
+
+globle config in main, create repo factory, service, console, run console (loop inside)
+user repo factory to create two different repo: in memory repo and db repo
+When console get a instruction from user, it pass it to service, service use repo factory to create a stateless repo with session. service execute business logic and use repo API to connect with db. When a service is finished, the session is automatically commited and released.
