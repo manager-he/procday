@@ -29,3 +29,9 @@ ENV/
 # Inline uv.lock note: 
 # Remove the line below if you are building an application/service
 # uv.lock
+
+# log file
+.log/
+
+# github file
+.github

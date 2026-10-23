@@ -1,9 +1,14 @@
-from procday.domain.user import User
 from typing import Optional
-from .interface import UserRepository
-from procday.database.dbmodel import User as DBUser
 from sqlalchemy.orm import Session
 from sqlalchemy import Engine, select
+
+from .interface import UserRepository
+from procday.database.dbmodel import User as DBUser
+from procday.domain.user import User
+from procday.logging.logging import get_logger
+
+logger = get_logger(__name__)
+
 
 class DBUserRepository(UserRepository):
     def __init__(self, session: Session) -> None:
@@ -15,6 +20,7 @@ class DBUserRepository(UserRepository):
             db_user = DBUser(name=user.name, email=user.email, address=user.address)
             self.session.add(db_user)
             return True
+        logger.debug(f"User DB can't create existing user {user.id}")
         return False
 
     def update(self, user: User) -> bool:
@@ -25,6 +31,7 @@ class DBUserRepository(UserRepository):
             db_user.address = user.address
             self.session.flush()
             return True
+        logger.debug(f"User DB can't update not existing user {user.id}")
         return False
 
     def delete(self, user_id: int) -> bool:
@@ -33,6 +40,7 @@ class DBUserRepository(UserRepository):
             self.session.delete(db_user)
             self.session.flush()
             return True
+        logger.debug(f"User DB can't delete not existing user {user_id}")
         return False
 
     def _get_db_user(self, user_id: int) -> Optional[DBUser]:
@@ -44,6 +52,7 @@ class DBUserRepository(UserRepository):
         db_user = self._get_db_user(user_id)
         if db_user:
             return User(db_user.id, db_user.name, db_user.email, db_user.address)
+        logger.debug(f"User DB can't get not existing user {user_id}")
 
     def __enter__(self):
         return self

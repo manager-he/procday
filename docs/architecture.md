@@ -7,6 +7,9 @@
 4. **Persistence** — Use Repository Pattern Design to determine how data is stored, loaded and updated. It offers interface for abstract data access object (create, update, delete, get) [](../src/procday/persistence/interface.py)
 3. **Domain** — Defines shared dataclass, transmitted accross layers. It contains the core data features relected on dataset.
 
+other layers:
+* **logging** - Config onece, provide get logger interface shared by all layers to record logs.
+
 
 ## Life Circle
 
