@@ -23,5 +23,6 @@ class Service:
         with self.repo_factory.create_user_repo(from_db=self.from_db) as repo:
             user = User(id=uid, name=name, email=email, address=address)
             repo.create(user)
+            return user
 
     

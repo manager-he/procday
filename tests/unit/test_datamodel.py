@@ -101,6 +101,7 @@ def test_insert(engine):
     assert task2.begin_date == date(2026, 10, 20)
     assert task2.tags == []
     assert task2.recurrence == None
+    session.close()
     # print(task2.created_at) # for sqlite, this is wrong
 
 

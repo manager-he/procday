@@ -10,6 +10,7 @@ requires-python = ">=3.14"
 dependencies = [
     "pymysql>=1.2.3",
     "pytest>=9.1.1",
+    "pytest-mock>=3.17.0",
     "sqlalchemy>=2.1.5",
 ]
 
