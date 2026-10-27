@@ -117,7 +117,7 @@ def test_insert_item_with_recurrence_and_tag(engine):
             description="Prepare for the exam",
             item_type="task",
             status="todo",
-            recurrence=Recurrence(),
+            recurrence=Recurrence(user_id=spongebob.id),
             tags=[Tag(name="work")],
             priority=1,
         )
@@ -135,6 +135,7 @@ def test_insert_item_with_recurrence_and_tag(engine):
         assert saved_item.user_id == user_id
         assert saved_item.recurrence is not None
         assert saved_item.recurrence.frequency == "weekly"
+        assert saved_item.recurrence.user_id == user_id
         assert [tag.name for tag in saved_item.tags] == ["work"]
 
 
@@ -143,7 +144,9 @@ def test_user_workflow(engine):
 
     with Session(engine) as session:
         user = User(name="spongebob", email="spongebob@example.com")
-        recurrence = Recurrence(frequency="weekly", interval=1)
+        session.add(user)
+        session.flush()
+        recurrence = Recurrence(user_id=user.id, frequency="weekly", interval=1)
         session.add_all([user, recurrence])
         session.flush()
 

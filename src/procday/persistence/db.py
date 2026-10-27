@@ -1,13 +1,50 @@
+from functools import wraps
 from typing import Optional
 from sqlalchemy.orm import Session
-from sqlalchemy import Engine, select
+from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 
-from .interface import UserRepository
-from procday.database.dbmodel import User as DBUser
+from .interface import UserRepository, ItemRepository, RecurrenceRepository
+from procday.database.dbmodel import (
+    Event as DBEvent,
+    Item as DBItem,
+    Recurrence as DBRecurrence,
+    Tag as DBTag,
+    Task as DBTask,
+    User as DBUser,
+)
 from procday.domain.user import User
+from procday.domain.item import Event, Task
+from procday.domain.recurrence import Recurrence
 from procday.logging.logging import get_logger
 
 logger = get_logger(__name__)
+
+
+def _handles_bad_request(method):
+    @wraps(method)
+    def wrapped(repository, *args, **kwargs):
+        try:
+            return method(repository, *args, **kwargs)
+        except (SQLAlchemyError, LookupError, TypeError, ValueError) as error:
+            repository.session.rollback()
+            logger.info("Rejected invalid repository request: %s", error)
+            return None
+
+    return wrapped
+
+
+def _finish_session(session: Session, exc_type) -> None:
+    try:
+        if exc_type is None:
+            session.commit()
+        else:
+            session.rollback()
+    except (SQLAlchemyError, LookupError, TypeError, ValueError) as error:
+        session.rollback()
+        logger.info("Rejected invalid database transaction: %s", error)
+    finally:
+        session.close()
 
 
 class DBUserRepository(UserRepository):
@@ -15,39 +52,40 @@ class DBUserRepository(UserRepository):
         super().__init__()
         self.session = session
 
-    def create(self, user: User) -> bool:
+    @_handles_bad_request
+    def create(self, user: User) -> Optional[User]:
         if self.get(user_id=user.id) is None:
             db_user = DBUser(name=user.name, email=user.email, address=user.address)
             self.session.add(db_user)
-            return True
+            self.session.commit()
+            return self.get(db_user.id)
         logger.debug(f"User DB can't create existing user {user.id}")
-        return False
 
-    def update(self, user: User) -> bool:
+    @_handles_bad_request
+    def update(self, user: User) -> Optional[User]:
         db_user = self._get_db_user(user.id)
         if db_user:
             db_user.name = user.name
             db_user.email = user.email
             db_user.address = user.address
-            self.session.flush()
-            return True
+            return user
         logger.debug(f"User DB can't update not existing user {user.id}")
-        return False
 
-    def delete(self, user_id: int) -> bool:
-        db_user = self._get_db_user(user_id)
-        if db_user:
-            self.session.delete(db_user)
-            self.session.flush()
-            return True
+    @_handles_bad_request
+    def delete(self, user_id: int) -> Optional[User]:
+        delete_db_user = self._get_db_user(user_id)
+        if delete_db_user:
+            delete_user = self.get(user_id)
+            self.session.delete(delete_db_user)
+            return delete_user
         logger.debug(f"User DB can't delete not existing user {user_id}")
-        return False
 
     def _get_db_user(self, user_id: int) -> Optional[DBUser]:
         stmt = select(DBUser).where(DBUser.id == user_id)
         return self.session.scalars(stmt).one_or_none()
 
 
+    @_handles_bad_request
     def get(self, user_id: int) -> Optional[User]:
         db_user = self._get_db_user(user_id)
         if db_user:
@@ -58,5 +96,237 @@ class DBUserRepository(UserRepository):
         return self
 
     def __exit__(self, exc_type, exc, tb):
+        _finish_session(self.session, exc_type)
+
+
+class DBItemRepository(ItemRepository):
+    def __init__(self, session: Session) -> None:
+        super().__init__()
+        self.session = session
+
+    @_handles_bad_request
+    def create(self, item: Task | Event) -> Optional[Task | Event]:
+        if item.user_id is None:
+            logger.debug("Item DB can't create item without a user id")
+            return None
+        if item.id is not None and self._get_db_item(item.id) is not None:
+            logger.debug(f"Item DB can't create existing item {item.id}")
+            return None
+
+        db_item = self._to_db_item(item)
+        self.session.add(db_item)
         self.session.commit()
-        self.session.close()
+        return self.get(db_item.id)
+
+    @_handles_bad_request
+    def update(self, item: Task | Event) -> Optional[Task | Event]:
+        if item.id is None:
+            logger.debug("Item DB can't update item without an id")
+            return None
+        db_item = self._get_db_item(item.id)
+        if db_item is None:
+            logger.debug(f"Item DB can't update not existing item {item.id}")
+            return None
+        if not self._update_db_item(db_item, item):
+            logger.debug(f"Item DB can't change item type for item {item.id}")
+            return None
+        return self._to_domain_item(db_item)
+
+    @_handles_bad_request
+    def delete(self, item_id: int) -> Optional[Task | Event]:
+        db_item = self._get_db_item(item_id)
+        if db_item is None:
+            logger.debug(f"Item DB can't delete not existing item {item_id}")
+            return None
+        item = self._to_domain_item(db_item)
+        self.session.delete(db_item)
+        return item
+
+    @_handles_bad_request
+    def get(self, item_id: int) -> Optional[Task | Event]:
+        db_item = self._get_db_item(item_id)
+        return self._to_domain_item(db_item) if db_item is not None else None
+
+    def _to_db_item(self, item: Task | Event) -> DBItem:
+        common_fields = {
+            "id": item.id,
+            "user_id": item.user_id,
+            "title": item.title,
+            "description": item.description,
+            "status": item.status,
+        }
+        if isinstance(item, Task):
+            db_item = DBTask(
+                **common_fields,
+                begin_date=item.target_date,
+                begin_time=item.target_time,
+                end_date=item.ddl_date,
+                end_time=item.ddl_time,
+                priority=item.priority,
+            )
+        elif isinstance(item, Event):
+            db_item = DBEvent(
+                **common_fields,
+                begin_date=item.begin_date,
+                begin_time=item.begin_time,
+                end_date=item.end_date,
+                end_time=item.end_time,
+                location=item.location,
+            )
+        else:
+            raise TypeError(f"Unsupported item type: {type(item).__name__}")
+
+        db_item.tags = self._get_or_create_tags(item.tags)
+        return db_item
+
+    def _update_db_item(self, db_item: DBItem, item: Task | Event) -> bool:
+        if isinstance(item, Task) and not isinstance(db_item, DBTask):
+            return False
+        if isinstance(item, Event) and not isinstance(db_item, DBEvent):
+            return False
+
+        self._set_common_fields(db_item, item)
+        db_item.tags = self._get_or_create_tags(item.tags)
+        if isinstance(item, Task) and isinstance(db_item, DBTask):
+            db_item.begin_date = item.target_date
+            db_item.begin_time = item.target_time
+            db_item.end_date = item.ddl_date
+            db_item.end_time = item.ddl_time
+            db_item.priority = item.priority
+        elif isinstance(item, Event) and isinstance(db_item, DBEvent):
+            db_item.begin_date = item.begin_date
+            db_item.begin_time = item.begin_time
+            db_item.end_date = item.end_date
+            db_item.end_time = item.end_time
+            db_item.location = item.location
+        return True
+
+    @staticmethod
+    def _set_common_fields(db_item: DBItem, item: Task | Event) -> None:
+        db_item.user_id = item.user_id if item.user_id is not None else db_item.user_id
+        db_item.title = item.title
+        db_item.description = item.description
+        db_item.status = item.status
+
+    def _get_db_item(self, item_id: int) -> Optional[DBItem]:
+        stmt = select(DBItem).where(DBItem.id == item_id)
+        return self.session.scalars(stmt).one_or_none()
+
+    def _get_or_create_tags(self, names: Optional[list[str]]) -> list[DBTag]:
+        tags = []
+        for name in names or []:
+            stmt = select(DBTag).where(DBTag.name == name)
+            tag = self.session.scalars(stmt).one_or_none()
+            tags.append(tag if tag is not None else DBTag(name=name))
+        return tags
+
+    @staticmethod
+    def _to_domain_item(db_item: DBItem) -> Task | Event:
+        common_fields = {
+            "id": db_item.id,
+            "user_id": db_item.user_id,
+            "title": db_item.title,
+            "description": db_item.description,
+            "status": db_item.status,
+            "tags": [tag.name for tag in db_item.tags],
+        }
+        if isinstance(db_item, DBTask):
+            return Task(
+                **common_fields,
+                priority=db_item.priority,
+                target_date=db_item.begin_date,
+                target_time=db_item.begin_time,
+                ddl_date=db_item.end_date,
+                ddl_time=db_item.end_time,
+            )
+        if isinstance(db_item, DBEvent):
+            return Event(
+                **common_fields,
+                begin_date=db_item.begin_date,
+                begin_time=db_item.begin_time,
+                end_date=db_item.end_date,
+                end_time=db_item.end_time,
+                location=db_item.location,
+            )
+        raise TypeError(f"Unsupported database item type: {type(db_item).__name__}")
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        _finish_session(self.session, exc_type)
+
+
+class DBRecurrenceRepository(RecurrenceRepository):
+    def __init__(self, session: Session) -> None:
+        super().__init__()
+        self.session = session
+
+    @_handles_bad_request
+    def create(self, recurrence: Recurrence) -> Optional[Recurrence]:
+        db_recurrence = DBRecurrence(
+            id=recurrence.id,
+            user_id=recurrence.user_id,
+            frequency=recurrence.frequency,
+            interval=recurrence.interval,
+            end_date=recurrence.end_date,
+            max_occurrences=recurrence.max_occurrences,
+        )
+        self.session.add(db_recurrence)
+        self.session.commit()
+        return self.get(db_recurrence.id)
+
+    @_handles_bad_request
+    def update(self, recurrence: Recurrence) -> Optional[Recurrence]:
+        if recurrence.id is None:
+            return None
+        db_recurrence = self._get_db_recurrence(recurrence.id)
+        if db_recurrence is None:
+            return None
+        db_recurrence.user_id = recurrence.user_id
+        db_recurrence.frequency = recurrence.frequency
+        db_recurrence.interval = recurrence.interval
+        db_recurrence.end_date = recurrence.end_date
+        db_recurrence.max_occurrences = recurrence.max_occurrences
+        return self._to_domain_recurrence(db_recurrence)
+
+    @_handles_bad_request
+    def delete(self, recurrence_id: int) -> Optional[Recurrence]:
+        db_recurrence = self._get_db_recurrence(recurrence_id)
+        if db_recurrence is None:
+            return None
+        recurrence = self._to_domain_recurrence(db_recurrence)
+        self.session.delete(db_recurrence)
+        return recurrence
+
+    @_handles_bad_request
+    def get(self, recurrence_id: int) -> Optional[Recurrence]:
+        db_recurrence = self._get_db_recurrence(recurrence_id)
+        return (
+            self._to_domain_recurrence(db_recurrence)
+            if db_recurrence is not None
+            else None
+        )
+
+    def _get_db_recurrence(self, recurrence_id: int) -> Optional[DBRecurrence]:
+        stmt = select(DBRecurrence).where(DBRecurrence.id == recurrence_id)
+        return self.session.scalars(stmt).one_or_none()
+
+    @staticmethod
+    def _to_domain_recurrence(db_recurrence: DBRecurrence) -> Recurrence:
+        return Recurrence(
+            id=db_recurrence.id,
+            user_id=db_recurrence.user_id,
+            frequency=db_recurrence.frequency,
+            interval=db_recurrence.interval,
+            end_date=db_recurrence.end_date,
+            max_occurrences=db_recurrence.max_occurrences,
+        )
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        _finish_session(self.session, exc_type)
+
+    

@@ -16,3 +16,8 @@ other layers:
 globle config in main, create repo factory, service, console, run console (loop inside)
 user repo factory to create two different repo: in memory repo and db repo
 When console get a instruction from user, it pass it to service, service use repo factory to create a stateless repo with session. service execute business logic and use repo API to connect with db. When a service is finished, the session is automatically commited and released.
+
+
+## Design Principles
+
+Isolate each layers, domain is shared by different layers so it is convinient to transfer information but the data is also untrustworthy.

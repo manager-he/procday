@@ -17,23 +17,20 @@ class InMemoryUserRepository(UserRepository):
     def __exit__(self, exc_type, exc, tb):
         pass
 
-    def create(self, user: User) -> bool:
+    def create(self, user: User) -> Optional[User]:
         if self.get(user_id=user.id) is None:
             self._users[user.id] = user
-            return True
-        return False
+            return user
 
-    def update(self, user: User) -> bool:
+    def update(self, user: User) -> Optional[User]:
         if self.get(user_id=user.id):
             self._users[user.id] = user
-            return True
-        return False
+            return user
 
-    def delete(self, user_id: int) -> bool:
+    def delete(self, user_id: int) -> Optional[User]:
         if self.get(user_id=user_id):
             del self._users[user_id]
-            return True
-        return False
+            return self._users[user_id]
 
     def get(self, user_id: int) -> Optional[User]:
         return self._users.get(user_id, None)

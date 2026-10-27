@@ -14,5 +14,5 @@ tests
 Coverage 
 
  - Datamodel setup and Session usage
- - Repository level user create
+ - Repository level user, item and recurrence
  - Service level user create

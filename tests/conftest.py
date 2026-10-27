@@ -4,4 +4,4 @@
 from procday.logging.logging import setup_applevel_logger
 
 logging_path = '.log/test.log'
-setup_applevel_logger(logger_name="procday-test", file_name=logging_path)
+setup_applevel_logger(file_name=logging_path)

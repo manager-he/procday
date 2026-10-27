@@ -30,8 +30,9 @@ class ItemTag(Base):
 class Recurrence(Base):
     __tablename__ = "recurrence"
     id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("user_profile.id"))
     frequency: Mapped[str] = mapped_column(
-        Enum("daily", "weekly", "monthly", "yearly", name="recurrence_frequency"),
+        Enum("daily", "weekly", "monthly", "yearly", name="recurrence_frequency", validate_strings=True),
         default="weekly",
         nullable=False
     )
@@ -44,7 +45,8 @@ class Recurrence(Base):
     )
     modified_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
-        server_default=func.now()
+        server_default=func.now(),
+        onupdate=func.now()
     )
     items: Mapped[List["Item"]] = relationship(
         back_populates="recurrence",
@@ -67,14 +69,14 @@ class Item(Base):
     title: Mapped[str] = mapped_column(String(255))
     description: Mapped[Optional[str]] = mapped_column(Text)
     item_type: Mapped[str] = mapped_column(
-        Enum("task", "event", name = "item_type")
+        Enum("task", "event", name="item_type", validate_strings=True)
     )
     begin_date: Mapped[Optional[date]]
     begin_time: Mapped[Optional[time]]
     end_date: Mapped[Optional[date]]
     end_time: Mapped[Optional[time]]
     status: Mapped[str] = mapped_column(
-        Enum("todo", "missed", "in progress", "completed", name = "item_status"),
+        Enum("todo", "missed", "in progress", "completed", name="item_status", validate_strings=True),
         default="todo"
     )
     recurrence_id: Mapped[Optional[int]] = mapped_column(ForeignKey("recurrence.id"))
