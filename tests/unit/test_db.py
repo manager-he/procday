@@ -1,5 +1,5 @@
 import pytest
-from datetime import date, time
+from datetime import date, datetime, time
 
 from procday.persistence.factory import PersistenceFactory
 from procday.domain.user import User
@@ -289,3 +289,68 @@ def test_item_repository_rejects_wrong_date_type(db_factory, db_owner):
         ) is None
         valid = repository.create(Task(title="Valid date", user_id=db_owner.id))
         assert isinstance(valid, Task)
+
+
+def test_user_repository_lists_all_ids(db_factory):
+    with db_factory.create_user_repo() as repository:
+        alice = repository.create(User(0, "alice"))
+        bob = repository.create(User(0, "bob"))
+        assert set(repository.list_all_ids()) == {alice.id, bob.id}
+
+
+def test_memory_user_repository_lists_all_ids():
+    with PersistenceFactory().create_user_repo(from_db=False) as repository:
+        repository.create(User(9001, "carol"))
+        assert 9001 in repository.list_all_ids()
+
+
+def test_item_repository_searches_items_by_begin_datetime(db_item_repo):
+    repository, user_id = db_item_repo
+    start = datetime(2026, 11, 1, 8, 0)
+    end = datetime(2026, 11, 1, 19, 0)
+    with repository:
+        morning = repository.create(
+            Task(title="morning", user_id=user_id, target_date=date(2026, 11, 1), target_time=time(9, 0))
+        )
+        evening = repository.create(
+            Event(title="evening", user_id=user_id, begin_date=date(2026, 11, 1), begin_time=time(18, 0))
+        )
+        repository.create(
+            Task(title="next week", user_id=user_id, target_date=date(2026, 11, 8), target_time=time(9, 0))
+        )
+        repository.create(Task(title="undated", user_id=user_id))
+
+        found = repository.search(user_id, start_datetime=start, end_datetime=end)
+        assert {item.id for item in found} == {morning.id, evening.id}
+        assert repository.search(user_id + 1, start_datetime=start, end_datetime=end) == []
+
+
+def test_item_repository_returns_recurrence_id(db_factory, db_owner):
+    with db_factory.create_recurrence_repo() as recurrence_repo:
+        recurrence = recurrence_repo.create(Recurrence(user_id=db_owner.id))
+    with db_factory.create_item_repo() as repository:
+        linked = repository.create(
+            Task(title="linked", user_id=db_owner.id, recurrence_id=recurrence.id)
+        )
+        unlinked = repository.create(Task(title="unlinked", user_id=db_owner.id))
+
+        assert repository.get_recurrence_id(linked.id) == recurrence.id
+        assert repository.get_recurrence_id(unlinked.id) is None
+        assert repository.get_recurrence_id(9999) is None
+
+
+def test_recurrence_repository_lists_linked_item_ids(db_factory, db_owner):
+    with db_factory.create_recurrence_repo() as recurrence_repo:
+        recurrence = recurrence_repo.create(Recurrence(user_id=db_owner.id))
+    with db_factory.create_item_repo() as repository:
+        first = repository.create(
+            Task(title="first", user_id=db_owner.id, recurrence_id=recurrence.id)
+        )
+        second = repository.create(
+            Task(title="second", user_id=db_owner.id, recurrence_id=recurrence.id)
+        )
+        repository.create(Task(title="unlinked", user_id=db_owner.id))
+
+    with db_factory.create_recurrence_repo() as recurrence_repo:
+        assert set(recurrence_repo.get_item_ids(recurrence.id)) == {first.id, second.id}
+        assert recurrence_repo.get_item_ids(9999) == []

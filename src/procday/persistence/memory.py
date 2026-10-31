@@ -1,5 +1,5 @@
 from procday.domain.user import User
-from typing import Optional
+from typing import List, Optional
 from .interface import UserRepository
 
 cache_for_memory_repo = {}
@@ -34,3 +34,6 @@ class InMemoryUserRepository(UserRepository):
 
     def get(self, user_id: int) -> Optional[User]:
         return self._users.get(user_id, None)
+
+    def list_all_ids(self) -> List[int]:
+        return list(self._users.keys())

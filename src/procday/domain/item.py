@@ -16,6 +16,7 @@ class Event:
     end_date: Optional[date] = None
     end_time: Optional[time] = None
     location: Optional[str] = None
+    recurrence_id: Optional[int] = None
     id: Optional[int] = None
 
 
@@ -32,5 +33,6 @@ class Task:
     target_time: Optional[time] = None
     ddl_date: Optional[date] = None
     ddl_time: Optional[time] = None
+    recurrence_id: Optional[int] = None
     id: Optional[int] = None
 

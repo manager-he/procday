@@ -1,5 +1,6 @@
+from datetime import datetime, time
 from functools import wraps
-from typing import Optional
+from typing import List, Optional
 from sqlalchemy.orm import Session
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
@@ -84,6 +85,9 @@ class DBUserRepository(UserRepository):
         stmt = select(DBUser).where(DBUser.id == user_id)
         return self.session.scalars(stmt).one_or_none()
 
+    def list_all_ids(self) -> List[int]:
+        return list(self.session.scalars(select(DBUser.id)))
+
 
     @_handles_bad_request
     def get(self, user_id: int) -> Optional[User]:
@@ -147,6 +151,25 @@ class DBItemRepository(ItemRepository):
         db_item = self._get_db_item(item_id)
         return self._to_domain_item(db_item) if db_item is not None else None
 
+    def search(
+        self, user_id: int, *, start_datetime: datetime, end_datetime: datetime
+    ) -> List[Task | Event]:
+        stmt = select(DBItem).where(
+            DBItem.user_id == user_id,
+            DBItem.begin_date.between(start_datetime.date(), end_datetime.date()),
+        )
+        found = []
+        for db_item in self.session.scalars(stmt):
+            begin = datetime.combine(db_item.begin_date, db_item.begin_time or time.min)
+            if start_datetime <= begin <= end_datetime:
+                found.append(self._to_domain_item(db_item))
+        return found
+
+    @_handles_bad_request
+    def get_recurrence_id(self, item_id: int) -> Optional[int]:
+        db_item = self._get_db_item(item_id)
+        return db_item.recurrence_id if db_item is not None else None
+
     def _to_db_item(self, item: Task | Event) -> DBItem:
         common_fields = {
             "id": item.id,
@@ -154,6 +177,7 @@ class DBItemRepository(ItemRepository):
             "title": item.title,
             "description": item.description,
             "status": item.status,
+            "recurrence_id": item.recurrence_id,
         }
         if isinstance(item, Task):
             db_item = DBTask(
@@ -207,6 +231,7 @@ class DBItemRepository(ItemRepository):
         db_item.title = item.title
         db_item.description = item.description
         db_item.status = item.status
+        db_item.recurrence_id = item.recurrence_id
 
     def _get_db_item(self, item_id: int) -> Optional[DBItem]:
         stmt = select(DBItem).where(DBItem.id == item_id)
@@ -229,6 +254,7 @@ class DBItemRepository(ItemRepository):
             "description": db_item.description,
             "status": db_item.status,
             "tags": [tag.name for tag in db_item.tags],
+            "recurrence_id": db_item.recurrence_id,
         }
         if isinstance(db_item, DBTask):
             return Task(
@@ -311,6 +337,10 @@ class DBRecurrenceRepository(RecurrenceRepository):
     def _get_db_recurrence(self, recurrence_id: int) -> Optional[DBRecurrence]:
         stmt = select(DBRecurrence).where(DBRecurrence.id == recurrence_id)
         return self.session.scalars(stmt).one_or_none()
+
+    def get_item_ids(self, recurrence_id: int) -> List[int]:
+        stmt = select(DBItem.id).where(DBItem.recurrence_id == recurrence_id)
+        return list(self.session.scalars(stmt))
 
     @staticmethod
     def _to_domain_recurrence(db_recurrence: DBRecurrence) -> Recurrence:

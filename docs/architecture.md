@@ -21,3 +21,10 @@ When console get a instruction from user, it pass it to service, service use rep
 ## Design Principles
 
 Isolate each layers, domain is shared by different layers so it is convinient to transfer information but the data is also untrustworthy.
+
+
+# Persistence
+
+interface
+
+User: create, update, delete, get, search

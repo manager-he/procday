@@ -28,75 +28,46 @@ mysql is not vount to local folder, so db will gone if container is removed.
 * Event
 
 ```
---- Database Schema Inspection ---
-
-Table: event
-  Columns:
-    - id (INTEGER)
-    - location (VARCHAR)
-    - event_url (VARCHAR)
-  Relationships (Foreign Keys):
-    - id -> item.id
-
-Table: item
-  Columns:
-    - id (INTEGER)
-    - user_id (INTEGER)
-    - created_at (DATETIME)
-    - modified_at (DATETIME)
-    - title (VARCHAR)
-    - description (VARCHAR)
-    - item_type (VARCHAR(5))
-    - begin_date (DATE)
-    - begin_time (TIME)
-    - end_date (DATE)
-    - end_time (TIME)
-    - status (VARCHAR(11))
-    - recurrence_id (INTEGER)
-  Relationships (Foreign Keys):
-    - user_id -> user_profile.id
-    - recurrence_id -> recurrence.id
-
-Table: item_tag
-  Columns:
-    - item_id (INTEGER)
-    - tag_id (INTEGER)
-  Relationships (Foreign Keys):
-    - item_id -> item.id
-    - tag_id -> tag.id
-
-Table: recurrence
-  Columns:
-    - id (INTEGER)
-    - frequency (VARCHAR(7))
-    - interval (INTEGER)
-    - end_date (DATE)
-    - max_occurrences (INTEGER)
-    - created_at (DATETIME)
-    - modified_at (DATETIME)
-  Relationships (Foreign Keys):
-    None
-
-Table: tag
-  Columns:
-    - id (INTEGER)
-    - name (VARCHAR(30))
-  Relationships (Foreign Keys):
-    None
-
-Table: task
-  Columns:
-    - id (INTEGER)
-    - priority (INTEGER)
-  Relationships (Foreign Keys):
-    - id -> item.id
-
+--- Registered Tables and Columns ---
 Table: user_profile
-  Columns:
-    - id (INTEGER)
-    - name (VARCHAR(30))
-    - email (VARCHAR(100))
-    - address (VARCHAR(254))
-  Relationships (Foreign Keys):
-    None
+  - Column: id (INTEGER)
+  - Column: name (VARCHAR(30))
+  - Column: email (VARCHAR(100))
+  - Column: address (VARCHAR(254))
+Table: tag
+  - Column: id (INTEGER)
+  - Column: name (VARCHAR(30))
+Table: item_tag
+  - Column: item_id (INTEGER)
+  - Column: tag_id (INTEGER)
+Table: recurrence
+  - Column: id (INTEGER)
+  - Column: user_id (INTEGER)
+  - Column: frequency (VARCHAR(7))
+  - Column: interval (INTEGER)
+  - Column: end_date (DATE)
+  - Column: max_occurrences (INTEGER)
+  - Column: created_at (DATETIME)
+  - Column: modified_at (DATETIME)
+Table: item
+  - Column: id (INTEGER)
+  - Column: user_id (INTEGER)
+  - Column: created_at (DATETIME)
+  - Column: modified_at (DATETIME)
+  - Column: title (VARCHAR(255))
+  - Column: description (TEXT)
+  - Column: item_type (VARCHAR(5))
+  - Column: begin_date (DATE)
+  - Column: begin_time (TIME)
+  - Column: end_date (DATE)
+  - Column: end_time (TIME)
+  - Column: status (VARCHAR(11))
+  - Column: recurrence_id (INTEGER)
+Table: task
+  - Column: id (INTEGER)
+  - Column: priority (INTEGER)
+Table: event
+  - Column: id (INTEGER)
+  - Column: location (VARCHAR(255))
+  - Column: event_url (VARCHAR(500))
 ```
