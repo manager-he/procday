@@ -67,8 +67,56 @@
 * always create new one when current is finished
 * auto create when user query (e.g. next 1 month events)
 
+# Reminder
+
+## Reminder 01 Create a reminder
+
+* Require a non-empty title; description, date, time, and tags are optional.
+* No priority or recurrence; a reminder is a quick note for something to do later.
+
+## Reminder 02 Edit or delete a reminder
+
+* Allow updating title, description, date, time, and tags, and deleting a reminder when it is no longer needed.
+* Reject updates if the title is empty.
+
+## Reminder 03 Finish and reopen a reminder
+
+* Mark a reminder as finished and allow reopening it.
+
+## Reminder 04 List reminders
+
+* List unfinished reminders by default; include finished ones on request.
+* Filter reminders by tag.
+
+# Recorder
+
+## Recorder 01 Record a past occurrence
+
+* Require a non-empty title and a numeric value with a unit (e.g. money paid in USD, time spent in minutes).
+* Date defaults to today; description and tags are optional.
+
+## Recorder 02 Use consistent tags
+
+* Store tags in lowercase with surrounding spaces removed, so the same tag always groups together.
+* Allow one record to have several tags, and list existing tags with their usage counts.
+* Allow renaming a tag, which updates every record that uses it.
+
+## Recorder 03 Edit or delete a record
+
+* Allow updating title, value, unit, date, description, and tags, and deleting a record.
+* Reject updates if the title is empty or the value is not a number.
+
+## Recorder 04 Find records
+
+* List records within a date range, optionally filtered by tag.
+
 # Statistics
 
 ## Statistics 01 Weekly summary
 
 * Show counts and lists of completed and unfinished tasks for the current week.
+
+## Statistics 02 Monthly recorder overview
+
+* Show the total value, record count, and per-unit totals for a month (default last month).
+* Break down the total by tag, sorted by total value, so spending or time per category is clear.

@@ -1,10 +1,11 @@
 from abc import ABC, abstractmethod
 from datetime import date, time
-from typing import List, Optional
+from decimal import Decimal
+from typing import List, Optional, Tuple
 
-from procday.domain.item import Event, Task
+from procday.domain.item import Event, Recorder, Reminder, Task
 from procday.domain.recurrence import Recurrence, RecurrenceRule
-from procday.domain.summary import WeeklySummary
+from procday.domain.summary import RecorderOverview, WeeklySummary
 from procday.domain.user import User
 
 
@@ -100,4 +101,80 @@ class ServiceInterface(ABC):
 
     @abstractmethod
     def weekly_summary(self, user_id: int, reference_date: date) -> WeeklySummary:
+        raise NotImplementedError
+
+    @abstractmethod
+    def create_reminder(
+        self,
+        user_id: int,
+        title: str,
+        *,
+        description: str = "",
+        begin_date: Optional[date] = None,
+        begin_time: Optional[time] = None,
+        tags: Optional[List[str]] = None,
+    ) -> Optional[Reminder]:
+        raise NotImplementedError
+
+    @abstractmethod
+    def update_reminder(self, reminder_id: int, **fields) -> Optional[Reminder]:
+        raise NotImplementedError
+
+    @abstractmethod
+    def finish_reminder(self, reminder_id: int) -> Optional[Reminder]:
+        raise NotImplementedError
+
+    @abstractmethod
+    def reopen_reminder(self, reminder_id: int) -> Optional[Reminder]:
+        raise NotImplementedError
+
+    @abstractmethod
+    def delete_reminder(self, reminder_id: int) -> Optional[Reminder]:
+        raise NotImplementedError
+
+    @abstractmethod
+    def list_reminders(
+        self, user_id: int, *, include_finished: bool = False, tag: Optional[str] = None
+    ) -> List[Reminder]:
+        raise NotImplementedError
+
+    @abstractmethod
+    def create_record(
+        self,
+        user_id: int,
+        title: str,
+        value: Decimal,
+        unit: str,
+        *,
+        description: str = "",
+        record_date: Optional[date] = None,
+        record_class: Optional[str] = None,
+        tags: Optional[List[str]] = None,
+    ) -> Optional[Recorder]:
+        raise NotImplementedError
+
+    @abstractmethod
+    def update_record(self, record_id: int, **fields) -> Optional[Recorder]:
+        raise NotImplementedError
+
+    @abstractmethod
+    def delete_record(self, record_id: int) -> Optional[Recorder]:
+        raise NotImplementedError
+
+    @abstractmethod
+    def list_records(
+        self, user_id: int, start_date: date, end_date: date, *, tag: Optional[str] = None
+    ) -> List[Recorder]:
+        raise NotImplementedError
+
+    @abstractmethod
+    def list_tags(self, user_id: int) -> List[Tuple[str, int]]:
+        raise NotImplementedError
+
+    @abstractmethod
+    def rename_tag(self, user_id: int, old_name: str, new_name: str) -> int:
+        raise NotImplementedError
+
+    @abstractmethod
+    def monthly_recorder_overview(self, user_id: int, year: int, month: int) -> RecorderOverview:
         raise NotImplementedError

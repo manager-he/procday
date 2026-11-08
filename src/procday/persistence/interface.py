@@ -1,7 +1,7 @@
 from abc import ABC, abstractmethod
 from datetime import datetime
 from procday.domain.user import User
-from procday.domain.item import Event, Task
+from procday.domain.item import Event, Recorder, Reminder, Task
 from procday.domain.recurrence import Recurrence
 from typing import Literal, Optional, List
 
@@ -30,19 +30,19 @@ class UserRepository(ABC):
 
 class ItemRepository(ABC):
     @abstractmethod
-    def create(self, item: Task | Event) -> Optional[Task | Event]:
+    def create(self, item: Task | Event | Reminder | Recorder) -> Optional[Task | Event | Reminder | Recorder]:
         raise NotImplementedError
     
     @abstractmethod
-    def update(self, item: Task | Event) -> Optional[Task | Event]:
+    def update(self, item: Task | Event | Reminder | Recorder) -> Optional[Task | Event | Reminder | Recorder]:
         raise NotImplementedError
 
     @abstractmethod
-    def delete(self, item_id: int) -> Optional[Task | Event]:
+    def delete(self, item_id: int) -> Optional[Task | Event | Reminder | Recorder]:
         raise NotImplementedError
     
     @abstractmethod
-    def get(self, item_id: int) -> Optional[Task | Event]:
+    def get(self, item_id: int) -> Optional[Task | Event | Reminder | Recorder]:
         raise NotImplementedError
 
     # Items whose begin or deadline (end) date and time fall within the range.
@@ -58,7 +58,11 @@ class ItemRepository(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    def list_by_user(self, user_id: int) -> List[Task | Event]:
+    def list_by_type(self, user_id: int, item_type: Literal["reminder", "recorder"]) -> List[Reminder | Recorder]:
+        raise NotImplementedError
+
+    @abstractmethod
+    def list_by_user(self, user_id: int) -> List[Task | Event | Reminder | Recorder]:
         raise NotImplementedError
 
     @abstractmethod

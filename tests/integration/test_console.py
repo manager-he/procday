@@ -43,7 +43,7 @@ def test_view_users_lists_seeded_users(service):
 
 
 def test_unknown_option_reprompts(service):
-    output = run_console(service, ["9", "q"])
+    output = run_console(service, ["99", "q"])
     assert "Unknown option, try again." in output
     assert output[-1] == "Goodbye !"
 

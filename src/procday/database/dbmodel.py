@@ -1,7 +1,8 @@
 from typing import List, Optional
-from sqlalchemy import ForeignKey, String, Text, Enum, DateTime, func
+from sqlalchemy import ForeignKey, String, Text, Enum, DateTime, Numeric, UniqueConstraint, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from datetime import datetime, date, time
+from decimal import Decimal
 
 
 class Base(DeclarativeBase):
@@ -19,7 +20,9 @@ class User(Base):
 class Tag(Base):
     __tablename__ = "tag"
     id: Mapped[int] = mapped_column(primary_key=True)
-    name: Mapped[str] = mapped_column(String(30), unique=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("user_profile.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(30))
+    __table_args__ = (UniqueConstraint("user_id", "name"),)
 
 class ItemTag(Base):
     __tablename__ = "item_tag"
@@ -69,7 +72,7 @@ class Item(Base):
     title: Mapped[str] = mapped_column(String(255))
     description: Mapped[Optional[str]] = mapped_column(Text)
     item_type: Mapped[str] = mapped_column(
-        Enum("task", "event", name="item_type", validate_strings=True)
+        Enum("task", "event", "reminder", "recorder", name="item_type", validate_strings=True)
     )
     begin_date: Mapped[Optional[date]]
     begin_time: Mapped[Optional[time]]
@@ -106,6 +109,28 @@ class Event(Item):
     location: Mapped[Optional[str]] = mapped_column(String(255))
     event_url: Mapped[Optional[str]] = mapped_column(String(500))
     __mapper_args__ = {"polymorphic_identity": "event"}
+
+
+class Reminder(Item):
+    __tablename__ = "reminder"
+    id: Mapped[int] = mapped_column(
+        ForeignKey("item.id", ondelete="CASCADE"),
+        primary_key=True
+    )
+    __mapper_args__ = {"polymorphic_identity": "reminder"}
+
+
+# Record date is stored in Item.begin_date.
+class Recorder(Item):
+    __tablename__ = "recorder"
+    id: Mapped[int] = mapped_column(
+        ForeignKey("item.id", ondelete="CASCADE"),
+        primary_key=True
+    )
+    value: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    unit: Mapped[str] = mapped_column(String(20), nullable=False)
+    record_class: Mapped[str] = mapped_column(String(30), default="daily record", nullable=False)
+    __mapper_args__ = {"polymorphic_identity": "recorder"}
 
 
 if __name__ == '__main__':

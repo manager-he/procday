@@ -1,11 +1,12 @@
 from datetime import date, time
+from decimal import Decimal
 
 import pytest
-from sqlalchemy import create_engine, inspect, select, MetaData
+from sqlalchemy import create_engine, func, inspect, select, MetaData
 from sqlalchemy.orm import Session
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import IntegrityError, OperationalError
 
-from procday.database.dbmodel import Base, Event, Item, Recurrence, Tag, Task, User
+from procday.database.dbmodel import Base, Event, Item, Recorder, Recurrence, Reminder, Tag, Task, User
 
 MYSQL_URL = "mysql+pymysql://root:procnow@localhost:3306/test_db"
 
@@ -35,7 +36,9 @@ def test_build_tables(engine):
         "event",
         "item",
         "item_tag",
+        "recorder",
         "recurrence",
+        "reminder",
         "tag",
         "task",
         "user_profile",
@@ -118,7 +121,7 @@ def test_insert_item_with_recurrence_and_tag(engine):
             item_type="task",
             status="todo",
             recurrence=Recurrence(user_id=spongebob.id),
-            tags=[Tag(name="work")],
+            tags=[Tag(name="work", user_id=spongebob.id)],
             priority=1,
         )
         user_id = spongebob.id
@@ -160,7 +163,7 @@ def test_user_workflow(engine):
             begin_time=time(9, 0),
             recurrence=recurrence,
             priority=1,
-            tags=[Tag(name="school")],
+            tags=[Tag(name="school", user_id=user.id)],
         )
         event = Event(
             user_id=user.id,
@@ -207,3 +210,143 @@ def test_user_workflow(engine):
 
         assert session.get(Task, task_id) is None
         assert session.get(Event, event_id) is not None
+
+
+def test_reminder_is_item_subclass_with_optional_date(engine):
+    with Session(engine) as session:
+        user = User(name="Gene")
+        session.add(user)
+        session.flush()
+        reminder = Reminder(user_id=user.id, title="Buy fruit", tags=[Tag(name="shopping", user_id=user.id)])
+        session.add(reminder)
+        session.commit()
+        reminder_id = reminder.id
+
+    with Session(engine) as session:
+        loaded = session.scalars(select(Item).where(Item.id == reminder_id)).one()
+        assert isinstance(loaded, Reminder)
+        assert loaded.begin_date is None
+        assert loaded.begin_time is None
+        assert loaded.status == "todo"
+        assert [tag.name for tag in loaded.tags] == ["shopping"]
+
+
+def test_reminder_can_be_finished_with_date_and_time(engine):
+    with Session(engine) as session:
+        user = User(name="Gene")
+        session.add(user)
+        session.flush()
+        reminder = Reminder(
+            user_id=user.id,
+            title="Wash beddings",
+            begin_date=date(2026, 11, 8),
+            begin_time=time(18, 0),
+            status="completed",
+        )
+        session.add(reminder)
+        session.commit()
+        reminder_id = reminder.id
+
+    with Session(engine) as session:
+        loaded = session.get(Reminder, reminder_id)
+        assert loaded.status == "completed"
+        assert loaded.begin_date == date(2026, 11, 8)
+        assert loaded.begin_time == time(18, 0)
+
+
+def test_recorder_stores_value_unit_date_and_tags(engine):
+    with Session(engine) as session:
+        user = User(name="Gene")
+        session.add(user)
+        session.flush()
+        recorder = Recorder(
+            user_id=user.id,
+            title="Lunch",
+            value=Decimal("12.50"),
+            unit="USD",
+            begin_date=date(2026, 10, 15),
+            tags=[Tag(name="food", user_id=user.id)],
+        )
+        session.add(recorder)
+        session.commit()
+        recorder_id = recorder.id
+
+    with Session(engine) as session:
+        loaded = session.get(Recorder, recorder_id)
+        assert loaded.value == Decimal("12.50")
+        assert loaded.unit == "USD"
+        assert loaded.begin_date == date(2026, 10, 15)
+        assert [tag.name for tag in loaded.tags] == ["food"]
+
+
+def test_recorder_monthly_total_by_tag(engine):
+    records = [
+        ("Lunch", Decimal("12.50"), date(2026, 10, 15), "food"),
+        ("Groceries", Decimal("6.00"), date(2026, 10, 20), "food"),
+        ("Dinner", Decimal("30.00"), date(2026, 11, 2), "food"),
+        ("Bus", Decimal("5.00"), date(2026, 10, 3), "transport"),
+    ]
+    with Session(engine) as session:
+        user = User(name="Gene")
+        session.add(user)
+        session.flush()
+        tags = {name: Tag(name=name, user_id=user.id) for name in {tag for *_, tag in records}}
+        session.add_all(
+            Recorder(
+                user_id=user.id,
+                title=title,
+                value=value,
+                unit="USD",
+                begin_date=day,
+                tags=[tags[tag]],
+            )
+            for title, value, day, tag in records
+        )
+        session.commit()
+
+    with Session(engine) as session:
+        total = session.scalar(
+            select(func.sum(Recorder.value))
+            .join(Recorder.tags)
+            .where(
+                Recorder.begin_date >= date(2026, 10, 1),
+                Recorder.begin_date < date(2026, 11, 1),
+                Tag.name == "food",
+            )
+        )
+        assert Decimal(str(total)) == Decimal("18.50")
+
+
+@pytest.mark.parametrize("missing", ["value", "unit"])
+def test_recorder_requires_value_and_unit(engine, missing):
+    fields = {"title": "Bad record", "value": Decimal("1"), "unit": "min"}
+    fields[missing] = None
+    with Session(engine) as session:
+        user = User(name="Gene")
+        session.add(user)
+        session.flush()
+        session.add(Recorder(user_id=user.id, **fields))
+        with pytest.raises(IntegrityError):
+            session.commit()
+
+
+def test_recorder_class_defaults_to_daily_record(engine):
+    with Session(engine) as session:
+        user = User(name="Gene")
+        session.add(user)
+        session.flush()
+        plain = Recorder(user_id=user.id, title="Water", value=Decimal("2"), unit="L")
+        money = Recorder(
+            user_id=user.id,
+            title="Lunch",
+            value=Decimal("12.50"),
+            unit="USD",
+            record_class="money spend",
+        )
+        session.add_all([plain, money])
+        session.commit()
+        plain_id, money_id = plain.id, money.id
+
+    with Session(engine) as session:
+        assert session.get(Recorder, plain_id).record_class == "daily record"
+        assert session.get(Recorder, money_id).record_class == "money spend"

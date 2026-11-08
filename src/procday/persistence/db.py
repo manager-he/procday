@@ -1,4 +1,5 @@
 from datetime import datetime, time
+from decimal import Decimal
 from functools import wraps
 from typing import List, Literal, Optional
 from sqlalchemy.orm import Session
@@ -9,13 +10,15 @@ from .interface import UserRepository, ItemRepository, RecurrenceRepository
 from procday.database.dbmodel import (
     Event as DBEvent,
     Item as DBItem,
+    Recorder as DBRecorder,
     Recurrence as DBRecurrence,
+    Reminder as DBReminder,
     Tag as DBTag,
     Task as DBTask,
     User as DBUser,
 )
 from procday.domain.user import User
-from procday.domain.item import Event, Task
+from procday.domain.item import Event, Recorder, Reminder, Task
 from procday.domain.recurrence import Recurrence
 from procday.logging.logging import get_logger
 
@@ -109,7 +112,7 @@ class DBItemRepository(ItemRepository):
         self.session = session
 
     @_handles_bad_request
-    def create(self, item: Task | Event) -> Optional[Task | Event]:
+    def create(self, item: Task | Event | Reminder | Recorder) -> Optional[Task | Event | Reminder | Recorder]:
         if item.user_id is None:
             logger.debug("Item DB can't create item without a user id")
             return None
@@ -123,7 +126,7 @@ class DBItemRepository(ItemRepository):
         return self.get(db_item.id)
 
     @_handles_bad_request
-    def update(self, item: Task | Event) -> Optional[Task | Event]:
+    def update(self, item: Task | Event | Reminder | Recorder) -> Optional[Task | Event | Reminder | Recorder]:
         if item.id is None:
             logger.debug("Item DB can't update item without an id")
             return None
@@ -137,7 +140,7 @@ class DBItemRepository(ItemRepository):
         return self._to_domain_item(db_item)
 
     @_handles_bad_request
-    def delete(self, item_id: int) -> Optional[Task | Event]:
+    def delete(self, item_id: int) -> Optional[Task | Event | Reminder | Recorder]:
         db_item = self._get_db_item(item_id)
         if db_item is None:
             logger.debug(f"Item DB can't delete not existing item {item_id}")
@@ -147,7 +150,7 @@ class DBItemRepository(ItemRepository):
         return item
 
     @_handles_bad_request
-    def get(self, item_id: int) -> Optional[Task | Event]:
+    def get(self, item_id: int) -> Optional[Task | Event | Reminder | Recorder]:
         db_item = self._get_db_item(item_id)
         return self._to_domain_item(db_item) if db_item is not None else None
 
@@ -158,7 +161,7 @@ class DBItemRepository(ItemRepository):
         start_datetime: datetime,
         end_datetime: datetime,
         date_field: Literal["begin", "deadline"] = "begin",
-    ) -> List[Task | Event]:
+    ) -> List[Task | Event | Reminder | Recorder]:
         is_deadline = date_field == "deadline"
         date_column = DBItem.end_date if is_deadline else DBItem.begin_date
         stmt = select(DBItem).where(
@@ -178,7 +181,11 @@ class DBItemRepository(ItemRepository):
                 found.append(self._to_domain_item(db_item))
         return found
 
-    def list_by_user(self, user_id: int) -> List[Task | Event]:
+    def list_by_type(self, user_id: int, item_type: Literal["reminder", "recorder"]) -> List[Reminder | Recorder]:
+        stmt = select(DBItem).where(DBItem.user_id == user_id, DBItem.item_type == item_type)
+        return [self._to_domain_item(db_item) for db_item in self.session.scalars(stmt)]
+
+    def list_by_user(self, user_id: int) -> List[Task | Event | Reminder | Recorder]:
         stmt = select(DBItem).where(DBItem.user_id == user_id)
         return [self._to_domain_item(db_item) for db_item in self.session.scalars(stmt)]
 
@@ -187,99 +194,126 @@ class DBItemRepository(ItemRepository):
         db_item = self._get_db_item(item_id)
         return db_item.recurrence_id if db_item is not None else None
 
-    def _to_db_item(self, item: Task | Event) -> DBItem:
-        common_fields = {
-            "id": item.id,
-            "user_id": item.user_id,
-            "title": item.title,
-            "description": item.description,
-            "status": item.status,
-            "recurrence_id": item.recurrence_id,
-        }
-        if isinstance(item, Task):
-            db_item = DBTask(
-                **common_fields,
-                begin_date=item.target_date,
-                begin_time=item.target_time,
-                end_date=item.ddl_date,
-                end_time=item.ddl_time,
-                priority=item.priority,
-                completed_at=item.completed_at,
-            )
-        elif isinstance(item, Event):
-            db_item = DBEvent(
-                **common_fields,
-                begin_date=item.begin_date,
-                begin_time=item.begin_time,
-                end_date=item.end_date,
-                end_time=item.end_time,
-                location=item.location,
-                event_url=item.link,
-            )
-        else:
-            raise TypeError(f"Unsupported item type: {type(item).__name__}")
-
-        db_item.tags = self._get_or_create_tags(item.tags)
+    def _to_db_item(self, item: Task | Event | Reminder | Recorder) -> DBItem:
+        model = self._db_model_for(item)
+        db_item = model(
+            id=item.id,
+            user_id=item.user_id,
+            title=item.title,
+            description=item.description,
+            **self._type_fields(item),
+        )
+        db_item.tags = self._get_or_create_tags(item.user_id, item.tags)
         return db_item
 
-    def _update_db_item(self, db_item: DBItem, item: Task | Event) -> bool:
-        if isinstance(item, Task) and not isinstance(db_item, DBTask):
-            return False
-        if isinstance(item, Event) and not isinstance(db_item, DBEvent):
+    def _update_db_item(self, db_item: DBItem, item: Task | Event | Reminder | Recorder) -> bool:
+        if not isinstance(db_item, self._db_model_for(item)):
             return False
 
-        self._set_common_fields(db_item, item)
-        db_item.tags = self._get_or_create_tags(item.tags)
-        if isinstance(item, Task) and isinstance(db_item, DBTask):
-            db_item.begin_date = item.target_date
-            db_item.begin_time = item.target_time
-            db_item.end_date = item.ddl_date
-            db_item.end_time = item.ddl_time
-            db_item.priority = item.priority
-            db_item.completed_at = item.completed_at
-        elif isinstance(item, Event) and isinstance(db_item, DBEvent):
-            db_item.begin_date = item.begin_date
-            db_item.begin_time = item.begin_time
-            db_item.end_date = item.end_date
-            db_item.end_time = item.end_time
-            db_item.location = item.location
-            db_item.event_url = item.link
+        user_id = item.user_id if item.user_id is not None else db_item.user_id
+        fields = {
+            "user_id": user_id,
+            "title": item.title,
+            "description": item.description,
+            **self._type_fields(item),
+        }
+        for name, value in fields.items():
+            setattr(db_item, name, value)
+        db_item.tags = self._get_or_create_tags(user_id, item.tags)
         return True
 
     @staticmethod
-    def _set_common_fields(db_item: DBItem, item: Task | Event) -> None:
-        db_item.user_id = item.user_id if item.user_id is not None else db_item.user_id
-        db_item.title = item.title
-        db_item.description = item.description
-        db_item.status = item.status
-        db_item.recurrence_id = item.recurrence_id
+    def _db_model_for(item: Task | Event | Reminder | Recorder) -> type[DBItem]:
+        if isinstance(item, Task):
+            return DBTask
+        if isinstance(item, Event):
+            return DBEvent
+        if isinstance(item, Reminder):
+            return DBReminder
+        if isinstance(item, Recorder):
+            return DBRecorder
+        raise TypeError(f"Unsupported item type: {type(item).__name__}")
+
+    @staticmethod
+    def _type_fields(item: Task | Event | Reminder | Recorder) -> dict:
+        if isinstance(item, Task):
+            return {
+                "status": item.status,
+                "recurrence_id": item.recurrence_id,
+                "begin_date": item.target_date,
+                "begin_time": item.target_time,
+                "end_date": item.ddl_date,
+                "end_time": item.ddl_time,
+                "priority": item.priority,
+                "completed_at": item.completed_at,
+            }
+        if isinstance(item, Event):
+            return {
+                "status": item.status,
+                "recurrence_id": item.recurrence_id,
+                "begin_date": item.begin_date,
+                "begin_time": item.begin_time,
+                "end_date": item.end_date,
+                "end_time": item.end_time,
+                "location": item.location,
+                "event_url": item.link,
+            }
+        if isinstance(item, Reminder):
+            return {
+                "status": item.status,
+                "begin_date": item.begin_date,
+                "begin_time": item.begin_time,
+            }
+        if isinstance(item, Recorder):
+            return {
+                "begin_date": item.begin_date,
+                "value": item.value,
+                "unit": item.unit,
+                "record_class": item.record_class,
+            }
+        raise TypeError(f"Unsupported item type: {type(item).__name__}")
 
     def _get_db_item(self, item_id: int) -> Optional[DBItem]:
         stmt = select(DBItem).where(DBItem.id == item_id)
         return self.session.scalars(stmt).one_or_none()
 
-    def _get_or_create_tags(self, names: Optional[list[str]]) -> list[DBTag]:
+    def _get_or_create_tags(self, user_id: int, names: Optional[list[str]]) -> list[DBTag]:
         tags = []
         for name in names or []:
-            stmt = select(DBTag).where(DBTag.name == name)
+            stmt = select(DBTag).where(DBTag.user_id == user_id, DBTag.name == name)
             tag = self.session.scalars(stmt).one_or_none()
-            tags.append(tag if tag is not None else DBTag(name=name))
+            tags.append(tag if tag is not None else DBTag(name=name, user_id=user_id))
         return tags
 
     @staticmethod
-    def _to_domain_item(db_item: DBItem) -> Task | Event:
+    def _to_domain_item(db_item: DBItem) -> Task | Event | Reminder | Recorder:
         common_fields = {
             "id": db_item.id,
             "user_id": db_item.user_id,
             "title": db_item.title,
             "description": db_item.description,
-            "status": db_item.status,
             "tags": [tag.name for tag in db_item.tags],
-            "recurrence_id": db_item.recurrence_id,
         }
+        if isinstance(db_item, DBReminder):
+            return Reminder(
+                **common_fields,
+                status=db_item.status,
+                begin_date=db_item.begin_date,
+                begin_time=db_item.begin_time,
+            )
+        if isinstance(db_item, DBRecorder):
+            return Recorder(
+                **common_fields,
+                value=Decimal(str(db_item.value)),
+                unit=db_item.unit,
+                begin_date=db_item.begin_date,
+                record_class=db_item.record_class,
+            )
         if isinstance(db_item, DBTask):
             return Task(
                 **common_fields,
+                status=db_item.status,
+                recurrence_id=db_item.recurrence_id,
                 priority=db_item.priority,
                 completed_at=db_item.completed_at,
                 target_date=db_item.begin_date,
@@ -290,6 +324,8 @@ class DBItemRepository(ItemRepository):
         if isinstance(db_item, DBEvent):
             return Event(
                 **common_fields,
+                status=db_item.status,
+                recurrence_id=db_item.recurrence_id,
                 begin_date=db_item.begin_date,
                 begin_time=db_item.begin_time,
                 end_date=db_item.end_date,

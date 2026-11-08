@@ -16,9 +16,12 @@ Defines core data structures shared across layers:
 * **[User](src/procday/domain/user.py)**: Represents user identity with attributes `id`, `name`, `email`, and `address`.
 * **[Task](src/procday/domain/item.py)**: Actionable item with `title`, `user_id`, `description`, `status`, `tags`, `priority`, target start date/time, deadline date/time, `completed_at`, and optional `recurrence_id`.
 * **[Event](src/procday/domain/item.py)**: Time-bound calendar event with `title`, `user_id`, `description`, `status`, `tags`, begin date/time, end date/time, `location`, `link`, and optional `recurrence_id`.
+* **[Reminder](src/procday/domain/item.py)**: Quick note with `title`, `user_id`, `description`, optional `begin_date` and `begin_time`, `status` (todo or completed), and `tags`.
+* **[Recorder](src/procday/domain/item.py)**: Record of a past occurrence with `title`, `user_id`, `description`, `value` (`Decimal`), `unit`, record date `begin_date`, `record_class` (default `daily record`), and `tags`.
 * **[Recurrence](src/procday/domain/recurrence.py)**: Repetition rule defining recurring items by `frequency`, `interval`, `end_date`, and `max_occurrences`.
 * **[RecurrenceRule](src/procday/domain/recurrence.py)**: Input shape for `frequency`, `interval`, `end_date`, and `max_occurrences` when creating a task or event with recurrence.
 * **[WeeklySummary](src/procday/domain/summary.py)**: Week range with completed and unfinished task lists and their counts.
+* **[RecorderOverview](src/procday/domain/summary.py)**: Month with `month_start`, `record_count`, `totals_by_unit`, and `tag_totals` (tag, unit, total, count).
 
 ---
 
@@ -36,12 +39,15 @@ Abstract repository interfaces in [persistence interface](src/procday/persistenc
 
 ## ItemRepository
 
+Item types `Task | Event | Reminder | Recorder` share the signatures below.
+
 * `create(item: Task | Event) -> Optional[Task | Event]`: Persist a task or event item.
 * `update(item: Task | Event) -> Optional[Task | Event]`: Update an existing task or event.
 * `delete(item_id: int) -> Optional[Task | Event]`: Remove an item by ID.
 * `get(item_id: int) -> Optional[Task | Event]`: Retrieve an item by ID.
 * `search(user_id: int, *, start_datetime: datetime, end_datetime: datetime, date_field: Literal["begin", "deadline"] = "begin") -> List[Task | Event]`: Find items whose `begin` (start) or `deadline` (end) falls within the date-time window. A deadline without a time matches on date only.
-* `list_by_user(user_id: int) -> List[Task | Event]`: Retrieve all tasks and events owned by a user.
+* `list_by_user(user_id: int) -> List[Task | Event | Reminder | Recorder]`: Retrieve all items owned by a user.
+* `list_by_type(user_id: int, item_type: Literal["reminder", "recorder"]) -> List[Reminder | Recorder]`: Retrieve all items of one type owned by a user.
 * `get_recurrence_id(item_id: int) -> Optional[int]`: Retrieve the associated recurrence pattern ID for an item.
 
 ## RecurrenceRepository
@@ -104,7 +110,29 @@ Implemented in [service](src/procday/service/service.py). Validation failures ra
 ### Statistics (Statistics 01)
 
 * `weekly_summary(user_id, reference_date) -> WeeklySummary`: Completed tasks finished this week and unfinished tasks with a target or deadline this week (Monday to Sunday).
+* `monthly_recorder_overview(user_id, year, month) -> RecorderOverview`: Record count, totals per unit, and per-tag totals per unit sorted by total value for one calendar month. Untagged records use an empty tag name. The caller passes last month explicitly for the "last month" default.
+
+### Reminder (Reminder 01-04)
+
+* `create_reminder(user_id, title, *, description=None, begin_date=None, begin_time=None, tags=None) -> Reminder`: Reject empty title; status starts as todo. Date and time are optional.
+* `update_reminder(reminder_id, **fields) -> Reminder`: Partial update of title, description, begin date and time, and tags; reject empty title. Status changes only through finish and reopen.
+* `finish_reminder(reminder_id) -> Reminder` and `reopen_reminder(reminder_id) -> Reminder`: Change status to completed or todo.
+* `delete_reminder(reminder_id) -> Reminder`: Remove a reminder and return it.
+* `list_reminders(user_id, *, include_finished=False, tag=None) -> List[Reminder]`: Unfinished reminders by default, with an optional tag filter.
+
+### Recorder (Recorder 01-04)
+
+* `create_record(user_id, title, value, unit, *, description=None, record_date=None, record_class=None, tags=None) -> Recorder`: Reject empty title or unit and a value that is not a finite `Decimal`. `record_date` defaults to today and `record_class` to `daily record`. Tags are trimmed and lowercased.
+* `update_record(record_id, **fields) -> Recorder`: Partial update of title, value, unit, record date, description, and tags; reject the same invalid inputs as create.
+* `delete_record(record_id) -> Recorder`: Remove a record and return it.
+* `list_records(user_id, start_date, end_date, *, tag=None) -> List[Recorder]`: Records dated within the range, inclusive, sorted by (date, id), with an optional tag filter.
+* `list_tags(user_id) -> List[Tuple[str, int]]`: Tags used by the user's records with usage counts, sorted by count descending.
+* `rename_tag(user_id, old_name, new_name) -> int`: Rename the user's tag and return the number of records changed. Tags belong to a user, so `name` is unique per user. If the user already has `new_name`, relink the records to that tag and delete the old one. Records that already have the new tag keep only one copy.
+
+## Open Design Gaps
 
 ## Open Design Gaps
 
 * **max_occurrences**: Honoured by the service rules, but the story lists only frequency, interval, and end date. Decide whether to keep it in the user story.
+* **Reminder recurrence**: the `item` table stores `recurrence_id` for every item type, so the database accepts a recurrence on a reminder. Decide whether the service rejects it, since the user story excludes recurrence, or whether the column moves off `Item`.
+* **Mixed units**: a tag can hold records in different units (for example USD and minutes), and the overview shows one total per unit. Decide whether a tag should be locked to a single unit.

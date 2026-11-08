@@ -1,13 +1,16 @@
+from calendar import monthrange
+from collections import Counter
 from dataclasses import replace
 from datetime import date, datetime, time, timedelta
-from typing import Iterable, List, Optional
+from decimal import Decimal
+from typing import Dict, Iterable, List, Optional, Tuple
 
 from procday.persistence.interface import UserRepository
 from procday.persistence.factory import PersistenceFactory
 from procday.domain.user import User
-from procday.domain.item import Event, Task
+from procday.domain.item import Event, Recorder, Reminder, Task
 from procday.domain.recurrence import Recurrence, RecurrenceRule
-from procday.domain.summary import WeeklySummary
+from procday.domain.summary import RecorderOverview, TagTotal, WeeklySummary
 from procday.logging.logging import get_logger
 from procday.service.interface import ServiceInterface
 from procday.service.recurrence import expand_dates, next_date_after
@@ -18,6 +21,10 @@ DEFAULT_PRIORITY = 4  # Lower number means higher priority.
 TASK_STATUSES = ("todo", "completed")
 EVENT_STATUSES = ("todo", "in progress", "completed", "missed")
 RECURRENCE_FREQUENCIES = ("daily", "weekly", "monthly", "yearly")
+TAG_MAX_LENGTH = 30
+RECORD_CLASS_DEFAULT = "daily record"
+REMINDER_EDITABLE_FIELDS = ("title", "description", "begin_date", "begin_time", "tags")
+RECORD_EDITABLE_FIELDS = ("title", "value", "unit", "record_date", "description", "record_class", "tags")
 
 
 def _require_title(title: Optional[str]) -> None:
@@ -34,6 +41,55 @@ def _require_rule(frequency: str, interval: int) -> None:
     _require_choice("frequency", frequency, RECURRENCE_FREQUENCIES)
     if interval < 1:
         raise ValueError("interval must be at least 1")
+
+
+def _require_text(name: str, value: Optional[str]) -> None:
+    if not value or not value.strip():
+        raise ValueError(f"{name} must not be empty")
+
+
+def _require_value(value) -> None:
+    if not isinstance(value, Decimal) or not value.is_finite():
+        raise ValueError("value must be a finite number")
+
+
+def _require_time_has_date(begin_date: Optional[date], begin_time: Optional[time]) -> None:
+    if begin_time is not None and begin_date is None:
+        raise ValueError("begin_time requires begin_date")
+
+
+def _require_fields(fields: dict, allowed: tuple) -> None:
+    unknown = set(fields) - set(allowed)
+    if unknown:
+        raise ValueError(f"cannot update: {', '.join(sorted(unknown))}")
+
+
+def _normalize_tag(tag: str) -> str:
+    name = tag.strip().lower()
+    if len(name) > TAG_MAX_LENGTH:
+        raise ValueError(f"tag must be at most {TAG_MAX_LENGTH} characters")
+    return name
+
+
+def _normalize_tags(tags: Optional[Iterable[str]]) -> List[str]:
+    normalized: List[str] = []
+    for tag in tags or []:
+        name = _normalize_tag(tag)
+        if name and name not in normalized:
+            normalized.append(name)
+    return normalized
+
+
+def _normalize_record_class(record_class: Optional[str]) -> str:
+    return _normalize_tag(record_class or "") or RECORD_CLASS_DEFAULT
+
+
+def _of_kind(items: Iterable, kinds) -> list:
+    return [item for item in items if isinstance(item, kinds)]
+
+
+def _as(item, kind):
+    return item if isinstance(item, kind) else None
 
 
 def _start_of(day: date) -> datetime:
@@ -156,7 +212,7 @@ class Service(ServiceInterface):
         with self._item_repo() as repo:
             items = repo.list_by_user(user_id)
         series_by_id = {}
-        for item in items:
+        for item in _of_kind(items, (Task, Event)):
             if item.recurrence_id is not None:
                 series_by_id.setdefault(item.recurrence_id, []).append(item)
         for recurrence_id, series in series_by_id.items():
@@ -373,7 +429,7 @@ class Service(ServiceInterface):
             raise ValueError("end_date must not be before start_date")
         self._materialize_user(user_id, start_date, end_date)
         with self._item_repo() as repo:
-            items = repo.list_by_user(user_id)
+            items = _of_kind(repo.list_by_user(user_id), (Task, Event))
         dated = [item for item in items if _anchor(item) is not None and start_date <= _anchor(item) <= end_date]
         return sorted(dated, key=lambda item: (_anchor(item), item.id))
 
@@ -397,3 +453,192 @@ class Service(ServiceInterface):
             and any(d is not None and week_start <= d <= week_end for d in (task.target_date, task.ddl_date))
         ]
         return WeeklySummary(week_start, week_end, completed, unfinished)
+
+    def create_reminder(
+        self,
+        user_id: int,
+        title: str,
+        *,
+        description: str = "",
+        begin_date: Optional[date] = None,
+        begin_time: Optional[time] = None,
+        tags: Optional[List[str]] = None,
+    ) -> Optional[Reminder]:
+        """Create a reminder; the title is required and the date and time are optional."""
+        _require_title(title)
+        _require_time_has_date(begin_date, begin_time)
+        reminder = Reminder(
+            title=title,
+            user_id=user_id,
+            description=description,
+            tags=_normalize_tags(tags),
+            begin_date=begin_date,
+            begin_time=begin_time,
+        )
+        logger.info(f"Service: creating reminder '{title}' for user {user_id}")
+        with self._item_repo() as repo:
+            return repo.create(reminder)
+
+    def update_reminder(self, reminder_id: int, **fields) -> Optional[Reminder]:
+        """Partially update a reminder; status changes only through finish and reopen."""
+        _require_fields(fields, REMINDER_EDITABLE_FIELDS)
+        if "title" in fields:
+            _require_title(fields["title"])
+        if "tags" in fields:
+            fields["tags"] = _normalize_tags(fields["tags"])
+        with self._item_repo() as repo:
+            reminder = _as(repo.get(reminder_id), Reminder)
+            if reminder is None:
+                return None
+            merged = replace(reminder, **fields)
+            _require_time_has_date(merged.begin_date, merged.begin_time)
+            return repo.update(merged)
+
+    def finish_reminder(self, reminder_id: int) -> Optional[Reminder]:
+        return self._set_reminder_status(reminder_id, "completed")
+
+    def reopen_reminder(self, reminder_id: int) -> Optional[Reminder]:
+        return self._set_reminder_status(reminder_id, "todo")
+
+    def _set_reminder_status(self, reminder_id: int, status: str) -> Optional[Reminder]:
+        with self._item_repo() as repo:
+            reminder = _as(repo.get(reminder_id), Reminder)
+            if reminder is None:
+                return None
+            return repo.update(replace(reminder, status=status))
+
+    def delete_reminder(self, reminder_id: int) -> Optional[Reminder]:
+        with self._item_repo() as repo:
+            if _as(repo.get(reminder_id), Reminder) is None:
+                return None
+            return repo.delete(reminder_id)
+
+    def list_reminders(
+        self, user_id: int, *, include_finished: bool = False, tag: Optional[str] = None
+    ) -> List[Reminder]:
+        """Reminders of the user; finished ones are hidden unless requested, and the tag filter is optional."""
+        with self._item_repo() as repo:
+            reminders = _of_kind(repo.list_by_type(user_id, "reminder"), Reminder)
+        if not include_finished:
+            reminders = [reminder for reminder in reminders if reminder.status != "completed"]
+        if tag:
+            name = _normalize_tag(tag)
+            reminders = [reminder for reminder in reminders if name in reminder.tags]
+        return reminders
+
+    def create_record(
+        self,
+        user_id: int,
+        title: str,
+        value: Decimal,
+        unit: str,
+        *,
+        description: str = "",
+        record_date: Optional[date] = None,
+        record_class: Optional[str] = None,
+        tags: Optional[List[str]] = None,
+    ) -> Optional[Recorder]:
+        """Create a record; title, value, and unit are required and the date defaults to today."""
+        _require_title(title)
+        _require_value(value)
+        _require_text("unit", unit)
+        record = Recorder(
+            title=title,
+            value=value,
+            unit=unit.strip(),
+            user_id=user_id,
+            description=description,
+            begin_date=record_date or date.today(),
+            record_class=_normalize_record_class(record_class),
+            tags=_normalize_tags(tags),
+        )
+        logger.info(f"Service: creating record '{title}' for user {user_id}")
+        with self._item_repo() as repo:
+            return repo.create(record)
+
+    def update_record(self, record_id: int, **fields) -> Optional[Recorder]:
+        """Partially update a record; the same rules as create apply to the changed fields."""
+        _require_fields(fields, RECORD_EDITABLE_FIELDS)
+        if "record_date" in fields:
+            fields["begin_date"] = fields.pop("record_date")
+        if "title" in fields:
+            _require_title(fields["title"])
+        if "value" in fields:
+            _require_value(fields["value"])
+        if "unit" in fields:
+            _require_text("unit", fields["unit"])
+            fields["unit"] = fields["unit"].strip()
+        if "begin_date" in fields and fields["begin_date"] is None:
+            raise ValueError("record_date must not be empty")
+        if "tags" in fields:
+            fields["tags"] = _normalize_tags(fields["tags"])
+        if "record_class" in fields:
+            fields["record_class"] = _normalize_record_class(fields["record_class"])
+        with self._item_repo() as repo:
+            record = _as(repo.get(record_id), Recorder)
+            if record is None:
+                return None
+            return repo.update(replace(record, **fields))
+
+    def delete_record(self, record_id: int) -> Optional[Recorder]:
+        with self._item_repo() as repo:
+            if _as(repo.get(record_id), Recorder) is None:
+                return None
+            return repo.delete(record_id)
+
+    def list_records(
+        self, user_id: int, start_date: date, end_date: date, *, tag: Optional[str] = None
+    ) -> List[Recorder]:
+        """Records dated within the inclusive range, sorted by date and id; the tag filter is optional."""
+        if end_date < start_date:
+            raise ValueError("end_date must not be before start_date")
+        name = _normalize_tag(tag) if tag else None
+        found = [
+            record
+            for record in self._user_records(user_id)
+            if start_date <= record.begin_date <= end_date and (name is None or name in record.tags)
+        ]
+        return sorted(found, key=lambda record: (record.begin_date, record.id))
+
+    def list_tags(self, user_id: int) -> List[Tuple[str, int]]:
+        """Tags used by the user's records with usage counts, most used first."""
+        counts = Counter(tag for record in self._user_records(user_id) for tag in record.tags)
+        return sorted(counts.items(), key=lambda pair: (-pair[1], pair[0]))
+
+    def rename_tag(self, user_id: int, old_name: str, new_name: str) -> int:
+        """Rename a tag on the user's records; returns how many records changed."""
+        old = _normalize_tag(old_name)
+        new = _normalize_tag(new_name)
+        if not old or not new:
+            raise ValueError("tag names must not be empty")
+        if old == new:
+            return 0
+        changed = 0
+        with self._item_repo() as repo:
+            for record in _of_kind(repo.list_by_type(user_id, "recorder"), Recorder):
+                if old not in record.tags:
+                    continue
+                tags = _normalize_tags([new if tag == old else tag for tag in record.tags])
+                if repo.update(replace(record, tags=tags)) is not None:
+                    changed += 1
+        return changed
+
+    def monthly_recorder_overview(self, user_id: int, year: int, month: int) -> RecorderOverview:
+        """Record count, totals per unit, and per-tag totals for one calendar month."""
+        month_start = date(year, month, 1)
+        month_end = date(year, month, monthrange(year, month)[1])
+        records = self.list_records(user_id, month_start, month_end)
+        totals_by_unit: Dict[str, Decimal] = {}
+        by_tag: Dict[Tuple[str, str], Tuple[Decimal, int]] = {}
+        for record in records:
+            totals_by_unit[record.unit] = totals_by_unit.get(record.unit, Decimal("0")) + record.value
+            for tag in record.tags or [""]:
+                total, count = by_tag.get((tag, record.unit), (Decimal("0"), 0))
+                by_tag[(tag, record.unit)] = (total + record.value, count + 1)
+        tag_totals = [TagTotal(tag, unit, total, count) for (tag, unit), (total, count) in by_tag.items()]
+        tag_totals.sort(key=lambda item: (-item.total, item.tag, item.unit))
+        return RecorderOverview(month_start, len(records), totals_by_unit, tag_totals)
+
+    def _user_records(self, user_id: int) -> List[Recorder]:
+        with self._item_repo() as repo:
+            return _of_kind(repo.list_by_type(user_id, "recorder"), Recorder)
