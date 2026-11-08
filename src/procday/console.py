@@ -1,10 +1,8 @@
 from datetime import date
 from typing import Callable, Dict, Optional
 
+from procday.config import UserConfig, load_user_config
 from procday.service.service import Service
-
-USER_IDS = [1, 2, 3]
-USER_ID = 1  # User that task and event actions apply to.
 
 MENU = """
 1 - view all users
@@ -23,8 +21,10 @@ class Console:
         service: Service,
         input_fn: Callable[[str], str] = input,
         output_fn: Callable[[str], None] = print,
+        user_config: Optional[UserConfig] = None,
     ) -> None:
         self.service = service
+        self.user_config = user_config or load_user_config()
         self.input_fn = input_fn
         self.output_fn = output_fn
         self.handlers: Dict[str, Callable[[], None]] = {
@@ -56,17 +56,17 @@ class Console:
                 self.output_fn(f"Error: {error}")
 
     def show_users(self) -> None:
-        for name in self.service.get_user_names(USER_IDS):
+        for name in self.service.get_user_names(self.user_config.ids):
             self.output_fn(name)
 
     def add_task(self) -> None:
         title = self._ask("Task title: ")
         deadline = self._ask_date("Deadline")
-        task = self.service.create_task(USER_ID, title, ddl_date=deadline)
+        task = self.service.create_task(self.user_config.default_id, title, ddl_date=deadline)
         self.output_fn(f"Created task {task.id}: {task.title}")
 
     def list_tasks(self) -> None:
-        tasks = self.service.list_tasks_starting(USER_ID, days=7)
+        tasks = self.service.list_tasks_starting(self.user_config.default_id, days=7)
         if not tasks:
             self.output_fn("No tasks.")
         for task in tasks:
@@ -82,11 +82,11 @@ class Console:
     def add_event(self) -> None:
         title = self._ask("Event title: ")
         begin = self._ask_date("Date")
-        event = self.service.create_event(USER_ID, title, begin_date=begin)
+        event = self.service.create_event(self.user_config.default_id, title, begin_date=begin)
         self.output_fn(f"Created event {event.id}: {event.title}")
 
     def list_events_today(self) -> None:
-        events = self.service.list_events_today(USER_ID)
+        events = self.service.list_events_today(self.user_config.default_id)
         if not events:
             self.output_fn("No events today.")
         for event in events:
