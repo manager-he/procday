@@ -178,6 +178,10 @@ class DBItemRepository(ItemRepository):
                 found.append(self._to_domain_item(db_item))
         return found
 
+    def list_by_user(self, user_id: int) -> List[Task | Event]:
+        stmt = select(DBItem).where(DBItem.user_id == user_id)
+        return [self._to_domain_item(db_item) for db_item in self.session.scalars(stmt)]
+
     @_handles_bad_request
     def get_recurrence_id(self, item_id: int) -> Optional[int]:
         db_item = self._get_db_item(item_id)
@@ -210,6 +214,7 @@ class DBItemRepository(ItemRepository):
                 end_date=item.end_date,
                 end_time=item.end_time,
                 location=item.location,
+                event_url=item.link,
             )
         else:
             raise TypeError(f"Unsupported item type: {type(item).__name__}")
@@ -238,6 +243,7 @@ class DBItemRepository(ItemRepository):
             db_item.end_date = item.end_date
             db_item.end_time = item.end_time
             db_item.location = item.location
+            db_item.event_url = item.link
         return True
 
     @staticmethod
@@ -289,6 +295,7 @@ class DBItemRepository(ItemRepository):
                 end_date=db_item.end_date,
                 end_time=db_item.end_time,
                 location=db_item.location,
+                link=db_item.event_url,
             )
         raise TypeError(f"Unsupported database item type: {type(db_item).__name__}")
 

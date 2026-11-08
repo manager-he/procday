@@ -15,8 +15,9 @@ Defines core data structures shared across layers:
 
 * **[User](src/procday/domain/user.py)**: Represents user identity with attributes `id`, `name`, `email`, and `address`.
 * **[Task](src/procday/domain/item.py)**: Actionable item with `title`, `user_id`, `description`, `status`, `tags`, `priority`, target start date/time, deadline date/time, `completed_at`, and optional `recurrence_id`.
-* **[Event](src/procday/domain/item.py)**: Time-bound calendar event with `title`, `user_id`, `description`, `status`, `tags`, begin date/time, end date/time, `location`, and optional `recurrence_id`.
+* **[Event](src/procday/domain/item.py)**: Time-bound calendar event with `title`, `user_id`, `description`, `status`, `tags`, begin date/time, end date/time, `location`, `link`, and optional `recurrence_id`.
 * **[Recurrence](src/procday/domain/recurrence.py)**: Repetition rule defining recurring items by `frequency`, `interval`, `end_date`, and `max_occurrences`.
+* **[WeeklySummary](src/procday/domain/summary.py)**: Week range with completed and unfinished task lists and their counts.
 
 ---
 
@@ -39,6 +40,7 @@ Abstract repository interfaces in [persistence interface](src/procday/persistenc
 * `delete(item_id: int) -> Optional[Task | Event]`: Remove an item by ID.
 * `get(item_id: int) -> Optional[Task | Event]`: Retrieve an item by ID.
 * `search(user_id: int, *, start_datetime: datetime, end_datetime: datetime, date_field: Literal["begin", "deadline"] = "begin") -> List[Task | Event]`: Find items whose `begin` (start) or `deadline` (end) falls within the date-time window. A deadline without a time matches on date only.
+* `list_by_user(user_id: int) -> List[Task | Event]`: Retrieve all tasks and events owned by a user.
 * `get_recurrence_id(item_id: int) -> Optional[int]`: Retrieve the associated recurrence pattern ID for an item.
 
 ## RecurrenceRepository
@@ -67,9 +69,9 @@ Business logic entry point in [service](src/procday/service/service.py) ([servic
 * `create_user(name, uid, email, address) -> User`: Create and persist a user profile.
 * `get_user_names(user_ids: List[int]) -> List[str]`: Retrieve formatted user identifiers and names for a list of user IDs.
 
-## Planned Service Methods
+## Service Methods (Task, Event, Recurrence, Statistics)
 
-Not yet implemented. Gaps against [user stories](docs/userStory.md) are listed under each group.
+Implemented in [service](src/procday/service/service.py). Validation failures raise `ValueError`.
 
 ### Identity (User 01)
 
@@ -77,35 +79,29 @@ Not yet implemented. Gaps against [user stories](docs/userStory.md) are listed u
 
 ### Task (Task 01-04)
 
-* `create_task(user_id, title, *, description, target_date, target_time, ddl_date, ddl_time, tags, priority, recurrence_id) -> Task`: Reject empty title; default priority to medium and status to todo.
-* `update_task(task_id, **fields) -> Task`: Partial update; reject empty title.
-* `complete_task(task_id) -> Task` and `reopen_task(task_id) -> Task`: Change status and record completion time.
-* `list_tasks_starting(user_id, days: int) -> List[Task]`: Tasks with target date in today through the next n days; undated tasks last.
-* `list_tasks_due_today(user_id) -> List[Task]`: Tasks whose deadline is today.
-* `sort` option on task lists by priority.
+* `create_task(user_id, title, *, description, target_date, target_time, ddl_date, ddl_time, tags, priority=4, recurrence_id) -> Task`: Reject empty title; status starts as todo.
+* `update_task(task_id, **fields) -> Task`: Partial update; reject empty title or unknown status. `completed_at` is set when status becomes completed and cleared otherwise.
+* `complete_task(task_id) -> Task` and `reopen_task(task_id) -> Task`: Change status to completed or todo.
+* `list_tasks_starting(user_id, days, *, by_priority=False) -> List[Task]`: Tasks starting today through the next n days, then undated tasks. Lower priority number sorts first.
+* `list_tasks_due_today(user_id) -> List[Task]`: Tasks whose deadline is today, sorted by priority.
 
 ### Event (Event 01-04)
 
-* `create_event(user_id, title, *, description, begin_date, begin_time, end_date, end_time, tags, location, link, recurrence_id) -> Event`: Reject empty title.
-* `update_event(event_id, **fields) -> Event`: Partial update; reject empty title.
+* `create_event(user_id, title, *, description, begin_date, begin_time, end_date, end_time, tags, location, link, recurrence_id) -> Event`: Reject empty title; status starts as todo.
+* `update_event(event_id, **fields) -> Event`: Partial update; reject empty title or unknown status.
 * `set_event_status(event_id, status) -> Event`: Status is one of todo, in progress, completed, missed.
-* `list_events_today(user_id) -> List[Event]`: Events that start or span today.
+* `list_events_today(user_id) -> List[Event]`: Events that start or span today, sorted by begin time.
 
 ### Recurrence (Recurrence 01)
 
-* `create_recurrence(user_id, frequency, interval, end_date) -> Recurrence`: Frequency is daily, weekly, monthly, or yearly.
-* `update_occurrence(item_id, **fields)` and `update_remaining_schedule(item_id, **fields)`: Edit one occurrence or the rest of the series without altering history.
+* `create_recurrence(user_id, frequency, interval=1, end_date=None) -> Recurrence`: Frequency is daily, weekly, monthly, or yearly.
+* Single-occurrence and remaining-schedule edits are not designed yet.
 
 ### Statistics (Statistics 01)
 
-* `weekly_summary(user_id, reference_date) -> WeeklySummary`: Completed and unfinished task counts and lists for the week containing the reference date.
+* `weekly_summary(user_id, reference_date) -> WeeklySummary`: Completed tasks finished this week and unfinished tasks with a target or deadline this week (Monday to Sunday).
 
 ## Open Design Gaps
 
-These need developer decisions before implementation. Changes are additive, but some touch the domain and persistence layers.
-
-* **Persistence queries**: `ItemRepository.search` filters only by begin datetime. Deadline lookup (Task 04) and event overlap with today (Event 04) need new query methods.
-* **Missing fields**: `Task` has no completion timestamp; `Event` has no `link` field (the schema has `event_url`).
-* **Status and priority values**: Task statuses and priority levels are not defined. The domain default priority is `4`, while the story says medium.
 * **Occurrence overrides**: Editing a single occurrence without changing history needs an exception record. No schema exists for it.
-* **Empty service interface**: [service/interface.py](src/procday/service/interface.py) is empty, so the planned methods have no abstract contract yet.
+* **Empty service interface**: [service/interface.py](src/procday/service/interface.py) is empty, so the service has no abstract contract yet.

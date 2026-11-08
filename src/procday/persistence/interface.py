@@ -58,6 +58,10 @@ class ItemRepository(ABC):
         raise NotImplementedError
 
     @abstractmethod
+    def list_by_user(self, user_id: int) -> List[Task | Event]:
+        raise NotImplementedError
+
+    @abstractmethod
     def get_recurrence_id(self, item_id: int) -> Optional[int]:
         raise NotImplementedError
 

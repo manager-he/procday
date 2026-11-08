@@ -16,6 +16,7 @@ class Event:
     end_date: Optional[date] = None
     end_time: Optional[time] = None
     location: Optional[str] = None
+    link: Optional[str] = None
     recurrence_id: Optional[int] = None
     id: Optional[int] = None
 
