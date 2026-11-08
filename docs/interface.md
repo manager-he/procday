@@ -17,6 +17,7 @@ Defines core data structures shared across layers:
 * **[Task](src/procday/domain/item.py)**: Actionable item with `title`, `user_id`, `description`, `status`, `tags`, `priority`, target start date/time, deadline date/time, `completed_at`, and optional `recurrence_id`.
 * **[Event](src/procday/domain/item.py)**: Time-bound calendar event with `title`, `user_id`, `description`, `status`, `tags`, begin date/time, end date/time, `location`, `link`, and optional `recurrence_id`.
 * **[Recurrence](src/procday/domain/recurrence.py)**: Repetition rule defining recurring items by `frequency`, `interval`, `end_date`, and `max_occurrences`.
+* **[RecurrenceRule](src/procday/domain/recurrence.py)**: Input shape for `frequency`, `interval`, `end_date`, and `max_occurrences` when creating a task or event with recurrence.
 * **[WeeklySummary](src/procday/domain/summary.py)**: Week range with completed and unfinished task lists and their counts.
 
 ---
@@ -79,7 +80,7 @@ Implemented in [service](src/procday/service/service.py). Validation failures ra
 
 ### Task (Task 01-04)
 
-* `create_task(user_id, title, *, description, target_date, target_time, ddl_date, ddl_time, tags, priority=4, recurrence_id) -> Task`: Reject empty title; status starts as todo.
+* `create_task(user_id, title, *, description, target_date, target_time, ddl_date, ddl_time, tags, priority=4, recurrence) -> Task`: Reject empty title; status starts as todo. `recurrence` is an optional `RecurrenceRule`, stored as a recurrence and linked to the task.
 * `update_task(task_id, **fields) -> Task`: Partial update; reject empty title or unknown status. `completed_at` is set when status becomes completed and cleared otherwise.
 * `complete_task(task_id) -> Task` and `reopen_task(task_id) -> Task`: Change status to completed or todo.
 * `list_tasks_starting(user_id, days, *, by_priority=False) -> List[Task]`: Tasks starting today through the next n days, then undated tasks. Lower priority number sorts first.
@@ -87,15 +88,18 @@ Implemented in [service](src/procday/service/service.py). Validation failures ra
 
 ### Event (Event 01-04)
 
-* `create_event(user_id, title, *, description, begin_date, begin_time, end_date, end_time, tags, location, link, recurrence_id) -> Event`: Reject empty title; status starts as todo.
+* `create_event(user_id, title, *, description, begin_date, begin_time, end_date, end_time, tags, location, link, recurrence) -> Event`: Reject empty title; status starts as todo. `recurrence` is an optional `RecurrenceRule`, stored as a recurrence and linked to the event.
 * `update_event(event_id, **fields) -> Event`: Partial update; reject empty title or unknown status.
 * `set_event_status(event_id, status) -> Event`: Status is one of todo, in progress, completed, missed.
 * `list_events_today(user_id) -> List[Event]`: Events that start or span today, sorted by begin time.
 
-### Recurrence (Recurrence 01)
+### Recurrence (Recurrence 01, Event 01)
 
-* `create_recurrence(user_id, frequency, interval=1, end_date=None) -> Recurrence`: Frequency is daily, weekly, monthly, or yearly.
-* Single-occurrence and remaining-schedule edits are not designed yet.
+* `create_recurrence(user_id, frequency, interval=1, end_date=None) -> Recurrence`: Frequency is daily, weekly, monthly, or yearly; interval must be at least 1.
+* `list_occurrences(user_id, start_date, end_date) -> List[Task | Event]`: Tasks and events dated within the range, inclusive, sorted by (date, id). Missing occurrences of recurring series in the range are created first (auto-create on query), so a query for the next month returns the stored schedule. Undated items are skipped. Reversed ranges raise `ValueError`.
+* Schedule rules live in [service recurrence](src/procday/service/recurrence.py), not the domain: `iter_dates(rule, anchor)`, `expand_dates(rule, anchor, start, end)`, and `next_date_after(rule, anchor, after)`. Counting starts at the anchor date by interval and honours `end_date` and `max_occurrences`. Monthly and yearly rules clamp to the last valid day of the month. Invalid rules (unknown frequency, interval below 1) raise `ValueError`.
+* Next occurrence: when a recurring task becomes completed, or a recurring event becomes completed or missed, the service creates the next occurrence after it, if the rule allows one.
+* Series edits: `update_task` and `update_event` apply shared fields to every item in the series. Shared task fields are title, description, priority, and tags. Shared event fields are title, description, tags, location, and link. Dates and status stay per item.
 
 ### Statistics (Statistics 01)
 
@@ -103,5 +107,4 @@ Implemented in [service](src/procday/service/service.py). Validation failures ra
 
 ## Open Design Gaps
 
-* **Occurrence overrides**: Editing a single occurrence without changing history needs an exception record. No schema exists for it.
-* **Empty service interface**: [service/interface.py](src/procday/service/interface.py) is empty, so the service has no abstract contract yet.
+* **max_occurrences**: Honoured by the service rules, but the story lists only frequency, interval, and end date. Decide whether to keep it in the user story.

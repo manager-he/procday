@@ -10,6 +10,7 @@
 
 * Prompt for user name on first startup if no user ID is found.
 * Save user ID to a local environment file and restore it on future runs.
+(currently use config for convenience)
 
 # Task
 
@@ -56,10 +57,15 @@
 
 # Recurrence
 
-## Recurrence 01 Repeat tasks and events
+## Recurrence 01 Record tasks and events recurrence
 
 * Repeat tasks or events by frequency (daily, weekly, monthly, yearly), interval, and end date.
-* Allow editing a single occurrence or the remaining schedule without changing history.
+
+## Recurrence 02 Auto create tasks and events
+
+* Auto create tasks or events when needed
+* always create new one when current is finished
+* auto create when user query (e.g. next 1 month events)
 
 # Statistics
 

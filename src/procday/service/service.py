@@ -6,9 +6,11 @@ from procday.persistence.interface import UserRepository
 from procday.persistence.factory import PersistenceFactory
 from procday.domain.user import User
 from procday.domain.item import Event, Task
-from procday.domain.recurrence import Recurrence
+from procday.domain.recurrence import Recurrence, RecurrenceRule
 from procday.domain.summary import WeeklySummary
 from procday.logging.logging import get_logger
+from procday.service.interface import ServiceInterface
+from procday.service.recurrence import expand_dates, next_date_after
 
 logger = get_logger(__name__)
 
@@ -26,6 +28,12 @@ def _require_title(title: Optional[str]) -> None:
 def _require_choice(name: str, value: str, choices: tuple) -> None:
     if value not in choices:
         raise ValueError(f"{name} must be one of: {', '.join(choices)}")
+
+
+def _require_rule(frequency: str, interval: int) -> None:
+    _require_choice("frequency", frequency, RECURRENCE_FREQUENCIES)
+    if interval < 1:
+        raise ValueError("interval must be at least 1")
 
 
 def _start_of(day: date) -> datetime:
@@ -61,7 +69,39 @@ def _order_tasks(tasks: List[Task], by_priority: bool) -> List[Task]:
     return dated + undated
 
 
-class Service:
+TASK_SHARED_FIELDS = ("title", "description", "priority", "tags")
+EVENT_SHARED_FIELDS = ("title", "description", "tags", "location", "link")
+
+
+def _anchor(item: Task | Event) -> Optional[date]:
+    return item.target_date if isinstance(item, Task) else item.begin_date
+
+
+def _is_finished(item: Task | Event) -> bool:
+    if isinstance(item, Task):
+        return item.status == "completed"
+    return item.status in ("completed", "missed")
+
+
+def _template(series: List[Task | Event]) -> Optional[Task | Event]:
+    dated = [item for item in series if _anchor(item) is not None]
+    return min(dated, key=lambda item: (_anchor(item), item.id)) if dated else None
+
+
+def _copy_on(template: Task | Event, day: date) -> Task | Event:
+    """Copy of a series item moved to the given date, keeping its durations and times."""
+    delta = day - _anchor(template)
+    if isinstance(template, Task):
+        ddl = template.ddl_date + delta if template.ddl_date is not None else None
+        return replace(
+            template, id=None, status="todo", completed_at=None,
+            tags=list(template.tags), target_date=day, ddl_date=ddl,
+        )
+    end = template.end_date + delta if template.end_date is not None else None
+    return replace(template, id=None, status="todo", tags=list(template.tags), begin_date=day, end_date=end)
+
+
+class Service(ServiceInterface):
     def __init__(self, repo_factory: PersistenceFactory, from_db = True) -> None:
         self.repo_factory = repo_factory
         self.from_db = from_db
@@ -86,6 +126,81 @@ class Service:
     def _recurrence_repo(self):
         return self.repo_factory.create_recurrence_repo(from_db=self.from_db)
 
+    def _series_items(self, recurrence_id: int) -> List[Task | Event]:
+        with self._recurrence_repo() as repo:
+            item_ids = repo.get_item_ids(recurrence_id)
+        with self._item_repo() as repo:
+            return [item for item in (repo.get(item_id) for item_id in item_ids) if item is not None]
+
+    def _recurrence_rule(self, recurrence_id: int) -> Optional[RecurrenceRule]:
+        with self._recurrence_repo() as repo:
+            recurrence = repo.get(recurrence_id)
+        if recurrence is None:
+            return None
+        return RecurrenceRule(recurrence.frequency, recurrence.interval, recurrence.end_date, recurrence.max_occurrences)
+
+    def _materialize(self, series: List[Task | Event], rule: RecurrenceRule, start: date, end: date) -> None:
+        """Store the series occurrences within the range that do not exist yet."""
+        template = _template(series)
+        if template is None:
+            return
+        existing = {_anchor(item) for item in series if _anchor(item) is not None}
+        missing = [day for day in expand_dates(rule, _anchor(template), start, end) if day not in existing]
+        if not missing:
+            return
+        with self._item_repo() as repo:
+            for day in missing:
+                repo.create(_copy_on(template, day))
+
+    def _materialize_user(self, user_id: int, start: date, end: date) -> None:
+        with self._item_repo() as repo:
+            items = repo.list_by_user(user_id)
+        series_by_id = {}
+        for item in items:
+            if item.recurrence_id is not None:
+                series_by_id.setdefault(item.recurrence_id, []).append(item)
+        for recurrence_id, series in series_by_id.items():
+            rule = self._recurrence_rule(recurrence_id)
+            if rule is not None:
+                self._materialize(series, rule, start, end)
+
+    def _create_next_occurrence(self, item: Task | Event) -> None:
+        if item.recurrence_id is None or _anchor(item) is None:
+            return
+        rule = self._recurrence_rule(item.recurrence_id)
+        series = self._series_items(item.recurrence_id)
+        template = _template(series)
+        if rule is None or template is None:
+            return
+        day = next_date_after(rule, _anchor(template), _anchor(item))
+        if day is not None:
+            self._materialize(series, rule, day, day)
+
+    def _update_series(self, item: Task | Event, shared_fields: dict) -> None:
+        if item.recurrence_id is None or not shared_fields:
+            return
+        siblings = [sibling for sibling in self._series_items(item.recurrence_id) if sibling.id != item.id]
+        with self._item_repo() as repo:
+            for sibling in siblings:
+                repo.update(replace(sibling, **shared_fields))
+
+    def _store_recurrence(self, user_id: int, rule: Optional[RecurrenceRule]) -> Optional[int]:
+        if rule is None:
+            return None
+        _require_rule(rule.frequency, rule.interval)
+        recurrence = Recurrence(
+            user_id=user_id,
+            frequency=rule.frequency,
+            interval=rule.interval,
+            end_date=rule.end_date,
+            max_occurrences=rule.max_occurrences,
+        )
+        with self._recurrence_repo() as repo:
+            stored = repo.create(recurrence)
+        if stored is None:
+            raise ValueError("recurrence could not be stored")
+        return stored.id
+
     def create_task(
         self,
         user_id: int,
@@ -98,7 +213,7 @@ class Service:
         ddl_time: Optional[time] = None,
         tags: Optional[List[str]] = None,
         priority: int = DEFAULT_PRIORITY,
-        recurrence_id: Optional[int] = None,
+        recurrence: Optional[RecurrenceRule] = None,
     ) -> Optional[Task]:
         """Create a task; title is required, status starts as todo."""
         _require_title(title)
@@ -112,7 +227,7 @@ class Service:
             target_time=target_time,
             ddl_date=ddl_date,
             ddl_time=ddl_time,
-            recurrence_id=recurrence_id,
+            recurrence_id=self._store_recurrence(user_id, recurrence),
         )
         logger.info(f"Service: creating task '{title}' for user {user_id}")
         with self._item_repo() as repo:
@@ -129,8 +244,14 @@ class Service:
             if not isinstance(task, Task):
                 logger.info(f"Service: task {task_id} not found")
                 return None
-            updated = _with_completion(replace(task, **fields), datetime.now())
-            return repo.update(updated)
+            updated = repo.update(_with_completion(replace(task, **fields), datetime.now()))
+        if updated is None:
+            return None
+        if task.recurrence_id is not None:
+            self._update_series(task, {key: value for key, value in fields.items() if key in TASK_SHARED_FIELDS})
+            if _is_finished(updated) and not _is_finished(task):
+                self._create_next_occurrence(updated)
+        return updated
 
     def complete_task(self, task_id: int) -> Optional[Task]:
         return self.update_task(task_id, status="completed")
@@ -141,6 +262,7 @@ class Service:
     def list_tasks_starting(self, user_id: int, days: int, *, by_priority: bool = False) -> List[Task]:
         """Tasks starting today through the next n days, then undated tasks."""
         today = date.today()
+        self._materialize_user(user_id, today, today + timedelta(days=days))
         with self._item_repo() as repo:
             dated = _tasks_only(
                 repo.search(user_id, start_datetime=_start_of(today), end_datetime=_end_of(today + timedelta(days=days)))
@@ -175,7 +297,7 @@ class Service:
         tags: Optional[List[str]] = None,
         location: Optional[str] = None,
         link: Optional[str] = None,
-        recurrence_id: Optional[int] = None,
+        recurrence: Optional[RecurrenceRule] = None,
     ) -> Optional[Event]:
         """Create an event; title is required, status starts as todo."""
         _require_title(title)
@@ -190,7 +312,7 @@ class Service:
             end_time=end_time,
             location=location,
             link=link,
-            recurrence_id=recurrence_id,
+            recurrence_id=self._store_recurrence(user_id, recurrence),
         )
         logger.info(f"Service: creating event '{title}' for user {user_id}")
         with self._item_repo() as repo:
@@ -207,7 +329,14 @@ class Service:
             if not isinstance(event, Event):
                 logger.info(f"Service: event {event_id} not found")
                 return None
-            return repo.update(replace(event, **fields))
+            updated = repo.update(replace(event, **fields))
+        if updated is None:
+            return None
+        if event.recurrence_id is not None:
+            self._update_series(event, {key: value for key, value in fields.items() if key in EVENT_SHARED_FIELDS})
+            if _is_finished(updated) and not _is_finished(event):
+                self._create_next_occurrence(updated)
+        return updated
 
     def set_event_status(self, event_id: int, status: str) -> Optional[Event]:
         return self.update_event(event_id, status=status)
@@ -215,6 +344,7 @@ class Service:
     def list_events_today(self, user_id: int) -> List[Event]:
         """Events that start today or span today, sorted by begin time."""
         today = date.today()
+        self._materialize_user(user_id, today, today)
         with self._item_repo() as repo:
             events = [item for item in repo.list_by_user(user_id) if isinstance(item, Event)]
         active = [
@@ -232,12 +362,20 @@ class Service:
         end_date: Optional[date] = None,
     ) -> Optional[Recurrence]:
         """Create a recurrence rule for tasks or events."""
-        _require_choice("frequency", frequency, RECURRENCE_FREQUENCIES)
-        if interval < 1:
-            raise ValueError("interval must be at least 1")
+        _require_rule(frequency, interval)
         recurrence = Recurrence(user_id=user_id, frequency=frequency, interval=interval, end_date=end_date)
         with self._recurrence_repo() as repo:
             return repo.create(recurrence)
+
+    def list_occurrences(self, user_id: int, start_date: date, end_date: date) -> List[Task | Event]:
+        """Tasks and events dated within the range; missing recurring occurrences are created first."""
+        if end_date < start_date:
+            raise ValueError("end_date must not be before start_date")
+        self._materialize_user(user_id, start_date, end_date)
+        with self._item_repo() as repo:
+            items = repo.list_by_user(user_id)
+        dated = [item for item in items if _anchor(item) is not None and start_date <= _anchor(item) <= end_date]
+        return sorted(dated, key=lambda item: (_anchor(item), item.id))
 
     def weekly_summary(self, user_id: int, reference_date: date) -> WeeklySummary:
         """Completed and unfinished tasks for the Monday-to-Sunday week containing the reference date."""
