@@ -3,7 +3,7 @@ from datetime import datetime
 from procday.domain.user import User
 from procday.domain.item import Event, Task
 from procday.domain.recurrence import Recurrence
-from typing import Optional, List
+from typing import Literal, Optional, List
 
 class UserRepository(ABC):
     @abstractmethod
@@ -45,9 +45,16 @@ class ItemRepository(ABC):
     def get(self, item_id: int) -> Optional[Task | Event]:
         raise NotImplementedError
 
-    # Items whose begin date and time fall within the range.
+    # Items whose begin or deadline (end) date and time fall within the range.
     @abstractmethod
-    def search(self, user_id: int, *, start_datetime: datetime, end_datetime: datetime) -> List[Task | Event]:
+    def search(
+        self,
+        user_id: int,
+        *,
+        start_datetime: datetime,
+        end_datetime: datetime,
+        date_field: Literal["begin", "deadline"] = "begin",
+    ) -> List[Task | Event]:
         raise NotImplementedError
 
     @abstractmethod

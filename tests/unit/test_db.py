@@ -298,6 +298,47 @@ def test_user_repository_lists_all_ids(db_factory):
         assert set(repository.list_all_ids()) == {alice.id, bob.id}
 
 
+def test_task_completed_at_round_trip(db_item_repo):
+    repository, user_id = db_item_repo
+    with repository:
+        created = repository.create(Task(title="Finish", user_id=user_id))
+        assert created.completed_at is None
+        done_at = datetime(2026, 11, 8, 18, 30)
+        completed = repository.update(
+            Task(id=created.id, user_id=user_id, title="Finish", status="completed", completed_at=done_at)
+        )
+        assert completed.completed_at == done_at
+        assert repository.get(created.id).completed_at == done_at
+
+
+def test_item_search_by_deadline(db_item_repo):
+    repository, user_id = db_item_repo
+    with repository:
+        due_today = repository.create(
+            Task(title="Due today", user_id=user_id, ddl_date=date(2026, 11, 8))
+        )
+        repository.create(
+            Task(title="Due later", user_id=user_id, ddl_date=date(2026, 11, 20))
+        )
+        begins_today = repository.create(
+            Task(title="Starts today", user_id=user_id, target_date=date(2026, 11, 8))
+        )
+        found = repository.search(
+            user_id,
+            start_datetime=datetime(2026, 11, 8, 0, 0),
+            end_datetime=datetime(2026, 11, 8, 23, 59, 59),
+            date_field="deadline",
+        )
+        assert [item.id for item in found] == [due_today.id]
+
+        begin_found = repository.search(
+            user_id,
+            start_datetime=datetime(2026, 11, 8, 0, 0),
+            end_datetime=datetime(2026, 11, 8, 23, 59, 59),
+        )
+        assert [item.id for item in begin_found] == [begins_today.id]
+
+
 def test_memory_user_repository_lists_all_ids():
     with PersistenceFactory().create_user_repo(from_db=False) as repository:
         repository.create(User(9001, "carol"))

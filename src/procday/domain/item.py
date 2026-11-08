@@ -1,6 +1,6 @@
 
 from dataclasses import dataclass, field
-from datetime import date, time
+from datetime import date, datetime, time
 from typing import Optional, List
 
 
@@ -33,6 +33,7 @@ class Task:
     target_time: Optional[time] = None
     ddl_date: Optional[date] = None
     ddl_time: Optional[time] = None
+    completed_at: Optional[datetime] = None
     recurrence_id: Optional[int] = None
     id: Optional[int] = None
 

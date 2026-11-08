@@ -1,6 +1,6 @@
 from datetime import datetime, time
 from functools import wraps
-from typing import List, Optional
+from typing import List, Literal, Optional
 from sqlalchemy.orm import Session
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
@@ -152,16 +152,29 @@ class DBItemRepository(ItemRepository):
         return self._to_domain_item(db_item) if db_item is not None else None
 
     def search(
-        self, user_id: int, *, start_datetime: datetime, end_datetime: datetime
+        self,
+        user_id: int,
+        *,
+        start_datetime: datetime,
+        end_datetime: datetime,
+        date_field: Literal["begin", "deadline"] = "begin",
     ) -> List[Task | Event]:
+        is_deadline = date_field == "deadline"
+        date_column = DBItem.end_date if is_deadline else DBItem.begin_date
         stmt = select(DBItem).where(
             DBItem.user_id == user_id,
-            DBItem.begin_date.between(start_datetime.date(), end_datetime.date()),
+            date_column.between(start_datetime.date(), end_datetime.date()),
         )
         found = []
         for db_item in self.session.scalars(stmt):
-            begin = datetime.combine(db_item.begin_date, db_item.begin_time or time.min)
-            if start_datetime <= begin <= end_datetime:
+            if is_deadline and db_item.end_time is None:
+                found.append(self._to_domain_item(db_item))
+                continue
+            if is_deadline:
+                anchor = datetime.combine(db_item.end_date, db_item.end_time)
+            else:
+                anchor = datetime.combine(db_item.begin_date, db_item.begin_time or time.min)
+            if start_datetime <= anchor <= end_datetime:
                 found.append(self._to_domain_item(db_item))
         return found
 
@@ -187,6 +200,7 @@ class DBItemRepository(ItemRepository):
                 end_date=item.ddl_date,
                 end_time=item.ddl_time,
                 priority=item.priority,
+                completed_at=item.completed_at,
             )
         elif isinstance(item, Event):
             db_item = DBEvent(
@@ -217,6 +231,7 @@ class DBItemRepository(ItemRepository):
             db_item.end_date = item.ddl_date
             db_item.end_time = item.ddl_time
             db_item.priority = item.priority
+            db_item.completed_at = item.completed_at
         elif isinstance(item, Event) and isinstance(db_item, DBEvent):
             db_item.begin_date = item.begin_date
             db_item.begin_time = item.begin_time
@@ -260,6 +275,7 @@ class DBItemRepository(ItemRepository):
             return Task(
                 **common_fields,
                 priority=db_item.priority,
+                completed_at=db_item.completed_at,
                 target_date=db_item.begin_date,
                 target_time=db_item.begin_time,
                 ddl_date=db_item.end_date,

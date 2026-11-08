@@ -94,6 +94,7 @@ class Task(Item):
         primary_key=True
     )
     priority: Mapped[int] = mapped_column(default=4)
+    completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     __mapper_args__ = {"polymorphic_identity": "task"}
 
 class Event(Item):
