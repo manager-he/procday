@@ -51,3 +51,11 @@ def test_list_tags_counts_and_rename(service):
 
     assert service.rename_tag(USER_ID, "food", "meal") == 2
     assert service.list_tags(USER_ID) == [("meal", 2), ("transport", 1), ("work", 1)]
+
+
+def test_list_records_filters_date_range_in_sql(service, sql_statements):
+    service.list_records(USER_ID, date(2026, 10, 1), date(2026, 10, 31))
+    item_queries = [statement for statement in sql_statements if "FROM item" in statement]
+    assert len(item_queries) == 1
+    where_clause = item_queries[0].split("WHERE", 1)[1]
+    assert "item.begin_date BETWEEN" in where_clause

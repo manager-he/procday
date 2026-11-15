@@ -2,8 +2,12 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
+from sqlalchemy import func, select
 
+from procday.database.dbmodel import Recurrence as DBRecurrence
+from procday.domain.errors import InvalidInputError, NotFoundError
 from procday.domain.recurrence import RecurrenceRule
+from procday.persistence.db import DBItemRepository
 from procday.persistence.factory import PersistenceFactory
 from procday.service.service import Service
 
@@ -81,12 +85,17 @@ def test_missed_event_occurrence_creates_next_one(service):
     assert [(item.begin_date, item.status) for item in occurrences] == [(START, "missed"), (START + WEEK, "todo")]
 
 
-def test_updates_and_deletes_return_none_for_unknown_ids(service):
-    assert service.update_task(999, title="Missing") is None
-    assert service.complete_task(999) is None
-    assert service.update_event(999, title="Missing") is None
-    assert service.delete_reminder(999) is None
-    assert service.delete_record(999) is None
+def test_updates_and_deletes_raise_not_found_for_unknown_ids(service):
+    with pytest.raises(NotFoundError):
+        service.update_task(999, title="Missing")
+    with pytest.raises(NotFoundError):
+        service.complete_task(999)
+    with pytest.raises(NotFoundError):
+        service.update_event(999, title="Missing")
+    with pytest.raises(NotFoundError):
+        service.delete_reminder(999)
+    with pytest.raises(NotFoundError):
+        service.delete_record(999)
 
 
 def test_record_class_is_normalized(service):
@@ -122,3 +131,38 @@ def test_in_memory_user_round_trip():
     service = Service(PersistenceFactory(), from_db=False)
     service.create_user("Ann", uid=1)
     assert service.get_user_names([1]) == ["1-Ann"]
+
+
+def test_create_user_returns_the_stored_user(service):
+    user = service.create_user("Ann")
+    with service.repo_factory.create_unit_of_work() as uow:
+        assert uow.users.get(user.id) is not None
+
+
+def test_listing_tasks_query_count_does_not_grow_with_rows(service, sql_statements):
+    service.create_task(USER_ID, "first", target_date=START, tags=["work"])
+    sql_statements.clear()
+    service.list_tasks_starting(USER_ID, days=7)
+    few_rows = len(sql_statements)
+
+    for index in range(10):
+        service.create_task(USER_ID, f"extra {index}", target_date=START, tags=["work"])
+    sql_statements.clear()
+    service.list_tasks_starting(USER_ID, days=7)
+    assert len(sql_statements) == few_rows
+
+
+def test_failed_recurring_task_create_leaves_no_recurrence(service, monkeypatch):
+    def fail(self, item):
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(DBItemRepository, "create", fail)
+    with pytest.raises(RuntimeError):
+        service.create_task(USER_ID, "Stretch", target_date=START, recurrence=RecurrenceRule(frequency="daily"))
+    with service.repo_factory.engine.connect() as conn:
+        assert conn.execute(select(func.count()).select_from(DBRecurrence)).scalar() == 0
+
+
+def test_create_task_rejects_invalid_time_instead_of_returning_none(service):
+    with pytest.raises(InvalidInputError):
+        service.create_task(USER_ID, "Stretch", target_time="09:00")

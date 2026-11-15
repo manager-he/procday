@@ -1,5 +1,5 @@
 from typing import List, Optional
-from sqlalchemy import ForeignKey, String, Text, Enum, DateTime, Numeric, UniqueConstraint, func
+from sqlalchemy import ForeignKey, Index, String, Text, Enum, DateTime, Numeric, UniqueConstraint, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from datetime import datetime, date, time
 from decimal import Decimal
@@ -87,6 +87,11 @@ class Item(Base):
         back_populates="items"
     )
     tags: Mapped[List["Tag"]] = relationship(secondary="item_tag")
+    __table_args__ = (
+        Index("ix_item_user_begin", "user_id", "begin_date"),
+        Index("ix_item_user_type", "user_id", "item_type"),
+        Index("ix_item_recurrence", "recurrence_id"),
+    )
     __mapper_args__ = {"polymorphic_on": item_type}
 
 

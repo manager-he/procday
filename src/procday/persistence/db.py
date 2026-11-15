@@ -1,12 +1,12 @@
-from datetime import datetime, time
+from datetime import date, datetime, time
 from decimal import Decimal
 from functools import wraps
 from typing import List, Literal, Optional
-from sqlalchemy.orm import Session
-from sqlalchemy import select
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session, selectin_polymorphic, selectinload
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError, StatementError
 
-from .interface import UserRepository, ItemRepository, RecurrenceRepository
+from .interface import AnyItem, ItemType, UserRepository, ItemRepository, RecurrenceRepository
 from procday.database.dbmodel import (
     Event as DBEvent,
     Item as DBItem,
@@ -17,140 +17,122 @@ from procday.database.dbmodel import (
     Task as DBTask,
     User as DBUser,
 )
+from procday.domain.errors import ConflictError, InvalidInputError, NotFoundError, ProcdayError
 from procday.domain.user import User
 from procday.domain.item import Event, Recorder, Reminder, Task
 from procday.domain.recurrence import Recurrence
-from procday.logging.logging import get_logger
-
-logger = get_logger(__name__)
 
 
-def _handles_bad_request(method):
+def _translates_db_errors(method):
+    """Turn database rejections into domain errors; the unit of work rolls back the transaction."""
     @wraps(method)
-    def wrapped(repository, *args, **kwargs):
+    def wrapped(*args, **kwargs):
         try:
-            return method(repository, *args, **kwargs)
-        except (SQLAlchemyError, LookupError, TypeError, ValueError) as error:
-            repository.session.rollback()
-            logger.info("Rejected invalid repository request: %s", error)
-            return None
+            return method(*args, **kwargs)
+        except ProcdayError:
+            raise
+        except IntegrityError as error:
+            raise ConflictError(str(error.orig)) from error
+        except StatementError as error:
+            raise InvalidInputError(str(error.orig)) from error
+        except (TypeError, ValueError) as error:
+            raise InvalidInputError(str(error)) from error
 
     return wrapped
 
 
-def _finish_session(session: Session, exc_type) -> None:
-    try:
-        if exc_type is None:
-            session.commit()
-        else:
-            session.rollback()
-    except (SQLAlchemyError, LookupError, TypeError, ValueError) as error:
-        session.rollback()
-        logger.info("Rejected invalid database transaction: %s", error)
-    finally:
-        session.close()
-
-
 class DBUserRepository(UserRepository):
     def __init__(self, session: Session) -> None:
-        super().__init__()
         self.session = session
 
-    @_handles_bad_request
-    def create(self, user: User) -> Optional[User]:
-        if self.get(user_id=user.id) is None:
-            db_user = DBUser(name=user.name, email=user.email, address=user.address)
-            self.session.add(db_user)
-            self.session.commit()
-            return self.get(db_user.id)
-        logger.debug(f"User DB can't create existing user {user.id}")
+    @_translates_db_errors
+    def create(self, user: User) -> User:
+        if self.get(user.id) is not None:
+            raise ConflictError(f"user {user.id} already exists")
+        db_user = DBUser(name=user.name, email=user.email, address=user.address)
+        self.session.add(db_user)
+        self.session.flush()
+        return self._to_domain_user(db_user)
 
-    @_handles_bad_request
-    def update(self, user: User) -> Optional[User]:
-        db_user = self._get_db_user(user.id)
-        if db_user:
-            db_user.name = user.name
-            db_user.email = user.email
-            db_user.address = user.address
-            return user
-        logger.debug(f"User DB can't update not existing user {user.id}")
+    @_translates_db_errors
+    def update(self, user: User) -> User:
+        db_user = self._require_db_user(user.id)
+        db_user.name = user.name
+        db_user.email = user.email
+        db_user.address = user.address
+        self.session.flush()
+        return self._to_domain_user(db_user)
 
-    @_handles_bad_request
-    def delete(self, user_id: int) -> Optional[User]:
-        delete_db_user = self._get_db_user(user_id)
-        if delete_db_user:
-            delete_user = self.get(user_id)
-            self.session.delete(delete_db_user)
-            return delete_user
-        logger.debug(f"User DB can't delete not existing user {user_id}")
+    @_translates_db_errors
+    def delete(self, user_id: int) -> User:
+        db_user = self._require_db_user(user_id)
+        deleted = self._to_domain_user(db_user)
+        self.session.delete(db_user)
+        self.session.flush()
+        return deleted
+
+    def get(self, user_id: int) -> Optional[User]:
+        db_user = self._get_db_user(user_id)
+        return self._to_domain_user(db_user) if db_user is not None else None
+
+    def list_all_ids(self) -> List[int]:
+        return list(self.session.scalars(select(DBUser.id)))
 
     def _get_db_user(self, user_id: int) -> Optional[DBUser]:
         stmt = select(DBUser).where(DBUser.id == user_id)
         return self.session.scalars(stmt).one_or_none()
 
-    def list_all_ids(self) -> List[int]:
-        return list(self.session.scalars(select(DBUser.id)))
-
-
-    @_handles_bad_request
-    def get(self, user_id: int) -> Optional[User]:
+    def _require_db_user(self, user_id: int) -> DBUser:
         db_user = self._get_db_user(user_id)
-        if db_user:
-            return User(db_user.id, db_user.name, db_user.email, db_user.address)
-        logger.debug(f"User DB can't get not existing user {user_id}")
+        if db_user is None:
+            raise NotFoundError(f"user {user_id} not found")
+        return db_user
 
-    def __enter__(self):
-        return self
-
-    def __exit__(self, exc_type, exc, tb):
-        _finish_session(self.session, exc_type)
+    @staticmethod
+    def _to_domain_user(db_user: DBUser) -> User:
+        return User(db_user.id, db_user.name, db_user.email, db_user.address)
 
 
 class DBItemRepository(ItemRepository):
+    _ITEM_SUBTYPES = (DBTask, DBEvent, DBReminder, DBRecorder)
+
     def __init__(self, session: Session) -> None:
-        super().__init__()
         self.session = session
 
-    @_handles_bad_request
-    def create(self, item: Task | Event | Reminder | Recorder) -> Optional[Task | Event | Reminder | Recorder]:
-        if item.user_id is None:
-            logger.debug("Item DB can't create item without a user id")
-            return None
-        if item.id is not None and self._get_db_item(item.id) is not None:
-            logger.debug(f"Item DB can't create existing item {item.id}")
-            return None
+    def _with_item_details(self, stmt):
+        # Batch-load tags and subtype columns; otherwise each row costs extra queries.
+        return stmt.options(selectinload(DBItem.tags), selectin_polymorphic(DBItem, self._ITEM_SUBTYPES))
 
+    @_translates_db_errors
+    def create(self, item: AnyItem) -> AnyItem:
+        if item.user_id is None:
+            raise InvalidInputError("item needs a user id")
+        if item.id is not None and self._get_db_item(item.id) is not None:
+            raise ConflictError(f"item {item.id} already exists")
         db_item = self._to_db_item(item)
         self.session.add(db_item)
-        self.session.commit()
-        return self.get(db_item.id)
-
-    @_handles_bad_request
-    def update(self, item: Task | Event | Reminder | Recorder) -> Optional[Task | Event | Reminder | Recorder]:
-        if item.id is None:
-            logger.debug("Item DB can't update item without an id")
-            return None
-        db_item = self._get_db_item(item.id)
-        if db_item is None:
-            logger.debug(f"Item DB can't update not existing item {item.id}")
-            return None
-        if not self._update_db_item(db_item, item):
-            logger.debug(f"Item DB can't change item type for item {item.id}")
-            return None
+        self.session.flush()
         return self._to_domain_item(db_item)
 
-    @_handles_bad_request
-    def delete(self, item_id: int) -> Optional[Task | Event | Reminder | Recorder]:
-        db_item = self._get_db_item(item_id)
-        if db_item is None:
-            logger.debug(f"Item DB can't delete not existing item {item_id}")
-            return None
+    @_translates_db_errors
+    def update(self, item: AnyItem) -> AnyItem:
+        if item.id is None:
+            raise InvalidInputError("item needs an id to be updated")
+        db_item = self._require_db_item(item.id)
+        if not self._update_db_item(db_item, item):
+            raise InvalidInputError(f"item {item.id} cannot change its type")
+        self.session.flush()
+        return self._to_domain_item(db_item)
+
+    @_translates_db_errors
+    def delete(self, item_id: int) -> AnyItem:
+        db_item = self._require_db_item(item_id)
         item = self._to_domain_item(db_item)
         self.session.delete(db_item)
+        self.session.flush()
         return item
 
-    @_handles_bad_request
-    def get(self, item_id: int) -> Optional[Task | Event | Reminder | Recorder]:
+    def get(self, item_id: int) -> Optional[AnyItem]:
         db_item = self._get_db_item(item_id)
         return self._to_domain_item(db_item) if db_item is not None else None
 
@@ -164,9 +146,11 @@ class DBItemRepository(ItemRepository):
     ) -> List[Task | Event | Reminder | Recorder]:
         is_deadline = date_field == "deadline"
         date_column = DBItem.end_date if is_deadline else DBItem.begin_date
-        stmt = select(DBItem).where(
-            DBItem.user_id == user_id,
-            date_column.between(start_datetime.date(), end_datetime.date()),
+        stmt = self._with_item_details(
+            select(DBItem).where(
+                DBItem.user_id == user_id,
+                date_column.between(start_datetime.date(), end_datetime.date()),
+            )
         )
         found = []
         for db_item in self.session.scalars(stmt):
@@ -181,18 +165,48 @@ class DBItemRepository(ItemRepository):
                 found.append(self._to_domain_item(db_item))
         return found
 
-    def list_by_type(self, user_id: int, item_type: Literal["reminder", "recorder"]) -> List[Reminder | Recorder]:
-        stmt = select(DBItem).where(DBItem.user_id == user_id, DBItem.item_type == item_type)
-        return [self._to_domain_item(db_item) for db_item in self.session.scalars(stmt)]
+    def list_starting_between(self, user_id: int, start: date, end: date, item_types: tuple[ItemType, ...]) -> List[AnyItem]:
+        return self._query_items(
+            DBItem.user_id == user_id,
+            DBItem.item_type.in_(item_types),
+            DBItem.begin_date.between(start, end),
+        )
 
-    def list_by_user(self, user_id: int) -> List[Task | Event | Reminder | Recorder]:
-        stmt = select(DBItem).where(DBItem.user_id == user_id)
-        return [self._to_domain_item(db_item) for db_item in self.session.scalars(stmt)]
+    def list_spanning(self, user_id: int, start: date, end: date, item_types: tuple[ItemType, ...]) -> List[AnyItem]:
+        last_day = func.coalesce(DBItem.end_date, DBItem.begin_date)
+        return self._query_items(
+            DBItem.user_id == user_id,
+            DBItem.item_type.in_(item_types),
+            DBItem.begin_date <= end,
+            last_day >= start,
+        )
 
-    @_handles_bad_request
+    def list_undated(self, user_id: int, item_type: ItemType) -> List[AnyItem]:
+        return self._query_items(
+            DBItem.user_id == user_id,
+            DBItem.item_type == item_type,
+            DBItem.begin_date.is_(None),
+        )
+
+    def list_recurring(self, user_id: int) -> List[Task | Event]:
+        return self._query_items(DBItem.user_id == user_id, DBItem.recurrence_id.is_not(None))
+
+    def list_by_recurrence(self, recurrence_id: int) -> List[Task | Event]:
+        return self._query_items(DBItem.recurrence_id == recurrence_id)
+
+    def list_by_type(self, user_id: int, item_type: ItemType) -> List[AnyItem]:
+        return self._query_items(DBItem.user_id == user_id, DBItem.item_type == item_type)
+
+    def list_by_user(self, user_id: int) -> List[AnyItem]:
+        return self._query_items(DBItem.user_id == user_id)
+
     def get_recurrence_id(self, item_id: int) -> Optional[int]:
         db_item = self._get_db_item(item_id)
         return db_item.recurrence_id if db_item is not None else None
+
+    def _query_items(self, *criteria) -> List[AnyItem]:
+        stmt = self._with_item_details(select(DBItem).where(*criteria))
+        return [self._to_domain_item(db_item) for db_item in self.session.scalars(stmt)]
 
     def _to_db_item(self, item: Task | Event | Reminder | Recorder) -> DBItem:
         model = self._db_model_for(item)
@@ -277,6 +291,12 @@ class DBItemRepository(ItemRepository):
         stmt = select(DBItem).where(DBItem.id == item_id)
         return self.session.scalars(stmt).one_or_none()
 
+    def _require_db_item(self, item_id: int) -> DBItem:
+        db_item = self._get_db_item(item_id)
+        if db_item is None:
+            raise NotFoundError(f"item {item_id} not found")
+        return db_item
+
     def _get_or_create_tags(self, user_id: int, names: Optional[list[str]]) -> list[DBTag]:
         tags = []
         for name in names or []:
@@ -335,20 +355,13 @@ class DBItemRepository(ItemRepository):
             )
         raise TypeError(f"Unsupported database item type: {type(db_item).__name__}")
 
-    def __enter__(self):
-        return self
-
-    def __exit__(self, exc_type, exc, tb):
-        _finish_session(self.session, exc_type)
-
 
 class DBRecurrenceRepository(RecurrenceRepository):
     def __init__(self, session: Session) -> None:
-        super().__init__()
         self.session = session
 
-    @_handles_bad_request
-    def create(self, recurrence: Recurrence) -> Optional[Recurrence]:
+    @_translates_db_errors
+    def create(self, recurrence: Recurrence) -> Recurrence:
         db_recurrence = DBRecurrence(
             id=recurrence.id,
             user_id=recurrence.user_id,
@@ -358,40 +371,37 @@ class DBRecurrenceRepository(RecurrenceRepository):
             max_occurrences=recurrence.max_occurrences,
         )
         self.session.add(db_recurrence)
-        self.session.commit()
-        return self.get(db_recurrence.id)
+        self.session.flush()
+        return self._to_domain_recurrence(db_recurrence)
 
-    @_handles_bad_request
-    def update(self, recurrence: Recurrence) -> Optional[Recurrence]:
-        if recurrence.id is None:
-            return None
-        db_recurrence = self._get_db_recurrence(recurrence.id)
-        if db_recurrence is None:
-            return None
+    @_translates_db_errors
+    def update(self, recurrence: Recurrence) -> Recurrence:
+        db_recurrence = self._require_db_recurrence(recurrence.id)
         db_recurrence.user_id = recurrence.user_id
         db_recurrence.frequency = recurrence.frequency
         db_recurrence.interval = recurrence.interval
         db_recurrence.end_date = recurrence.end_date
         db_recurrence.max_occurrences = recurrence.max_occurrences
+        self.session.flush()
         return self._to_domain_recurrence(db_recurrence)
 
-    @_handles_bad_request
-    def delete(self, recurrence_id: int) -> Optional[Recurrence]:
-        db_recurrence = self._get_db_recurrence(recurrence_id)
-        if db_recurrence is None:
-            return None
+    @_translates_db_errors
+    def delete(self, recurrence_id: int) -> Recurrence:
+        db_recurrence = self._require_db_recurrence(recurrence_id)
         recurrence = self._to_domain_recurrence(db_recurrence)
         self.session.delete(db_recurrence)
+        self.session.flush()
         return recurrence
 
-    @_handles_bad_request
+    def _require_db_recurrence(self, recurrence_id: int) -> DBRecurrence:
+        db_recurrence = self._get_db_recurrence(recurrence_id)
+        if db_recurrence is None:
+            raise NotFoundError(f"recurrence {recurrence_id} not found")
+        return db_recurrence
+
     def get(self, recurrence_id: int) -> Optional[Recurrence]:
         db_recurrence = self._get_db_recurrence(recurrence_id)
-        return (
-            self._to_domain_recurrence(db_recurrence)
-            if db_recurrence is not None
-            else None
-        )
+        return self._to_domain_recurrence(db_recurrence) if db_recurrence is not None else None
 
     def _get_db_recurrence(self, recurrence_id: int) -> Optional[DBRecurrence]:
         stmt = select(DBRecurrence).where(DBRecurrence.id == recurrence_id)
@@ -411,11 +421,3 @@ class DBRecurrenceRepository(RecurrenceRepository):
             end_date=db_recurrence.end_date,
             max_occurrences=db_recurrence.max_occurrences,
         )
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, exc_type, exc, tb):
-        _finish_session(self.session, exc_type)
-
-    

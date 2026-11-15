@@ -4,9 +4,11 @@ from dataclasses import replace
 from datetime import date
 from typing import List, Optional
 
+from procday.domain.errors import InvalidInputError
 from procday.domain.item import Event, Task
 from procday.domain.recurrence import Recurrence, RecurrenceRule
 from procday.logging.logging import get_logger
+from procday.persistence.unit_of_work import UnitOfWork
 from procday.service.context import ServiceContext, of_kind
 from procday.service.recurrence import expand_dates, next_date_after
 from procday.service.validation import require_rule
@@ -57,7 +59,10 @@ def occurrences_to_create(series: List[Item], rule: RecurrenceRule, start: date,
 
 
 class SeriesService:
-    """Creates and maintains the occurrences of recurring tasks and events."""
+    """Creates and maintains the occurrences of recurring tasks and events.
+
+    Every method takes the caller's unit of work, so a series change and the item change that caused it commit together.
+    """
 
     def __init__(self, ctx: ServiceContext) -> None:
         self._ctx = ctx
@@ -68,13 +73,13 @@ class SeriesService:
         frequency: str,
         interval: int = 1,
         end_date: Optional[date] = None,
-    ) -> Optional[Recurrence]:
+    ) -> Recurrence:
         require_rule(frequency, interval)
         recurrence = Recurrence(user_id=user_id, frequency=frequency, interval=interval, end_date=end_date)
-        with self._ctx.recurrences() as repo:
-            return repo.create(recurrence)
+        with self._ctx.unit_of_work() as uow:
+            return uow.recurrences.create(recurrence)
 
-    def store_rule(self, user_id: int, rule: Optional[RecurrenceRule]) -> Optional[int]:
+    def store_rule(self, uow: UnitOfWork, user_id: int, rule: Optional[RecurrenceRule]) -> Optional[int]:
         """Persist the rule of a new item and return its recurrence id, or None without a rule."""
         if rule is None:
             return None
@@ -86,79 +91,63 @@ class SeriesService:
             end_date=rule.end_date,
             max_occurrences=rule.max_occurrences,
         )
-        with self._ctx.recurrences() as repo:
-            stored = repo.create(recurrence)
-        if stored is None:
-            raise ValueError("recurrence could not be stored")
-        return stored.id
+        return uow.recurrences.create(recurrence).id
 
     def list_occurrences(self, user_id: int, start_date: date, end_date: date) -> List[Item]:
         """Tasks and events dated within the range; missing recurring occurrences are created first."""
         if end_date < start_date:
-            raise ValueError("end_date must not be before start_date")
-        self.materialize_user(user_id, start_date, end_date)
-        with self._ctx.items() as repo:
-            items = of_kind(repo.list_by_user(user_id), (Task, Event))
-        dated = [item for item in items if anchor_of(item) is not None and start_date <= anchor_of(item) <= end_date]
-        return sorted(dated, key=lambda item: (anchor_of(item), item.id))
+            raise InvalidInputError("end_date must not be before start_date")
+        with self._ctx.unit_of_work() as uow:
+            self.materialize_user(uow, user_id, start_date, end_date)
+            items = of_kind(uow.items.list_starting_between(user_id, start_date, end_date, ("task", "event")), (Task, Event))
+        return sorted(items, key=lambda item: (anchor_of(item), item.id))
 
-    def materialize_user(self, user_id: int, start: date, end: date) -> None:
+    def materialize_user(self, uow: UnitOfWork, user_id: int, start: date, end: date) -> None:
         """Create the missing occurrences of every series the user owns within the range."""
-        with self._ctx.items() as repo:
-            items = repo.list_by_user(user_id)
-        series_by_id: dict = {}
-        for item in of_kind(items, (Task, Event)):
-            if item.recurrence_id is not None:
-                series_by_id.setdefault(item.recurrence_id, []).append(item)
+        series_by_id: dict[int, List[Item]] = {}
+        for item in of_kind(uow.items.list_recurring(user_id), (Task, Event)):
+            series_by_id.setdefault(item.recurrence_id, []).append(item)
         for recurrence_id, series in series_by_id.items():
-            rule = self._rule_of(recurrence_id)
+            rule = self._rule_of(uow, recurrence_id)
             if rule is not None:
-                self._store(occurrences_to_create(series, rule, start, end))
+                self._store(uow, occurrences_to_create(series, rule, start, end))
 
-    def after_edit(self, before: Item, after: Item, changes: dict, shared_fields: tuple) -> None:
+    def after_edit(self, uow: UnitOfWork, before: Item, after: Item, changes: dict, shared_fields: tuple) -> None:
         """Propagate shared-field edits to the series, then create the next occurrence when an item finishes."""
         if before.recurrence_id is None:
             return
         shared = {key: value for key, value in changes.items() if key in shared_fields}
         if shared:
-            self._propagate(before, shared)
+            self._propagate(uow, before, shared)
         if is_finished(after) and not is_finished(before):
-            self._create_next(after)
+            self._create_next(uow, after)
 
-    def _propagate(self, item: Item, shared: dict) -> None:
-        siblings = [sibling for sibling in self._series_items(item.recurrence_id) if sibling.id != item.id]
-        with self._ctx.items() as repo:
-            for sibling in siblings:
-                repo.update(replace(sibling, **shared))
+    def _propagate(self, uow: UnitOfWork, item: Item, shared: dict) -> None:
+        for sibling in self._series_items(uow, item.recurrence_id):
+            if sibling.id != item.id:
+                uow.items.update(replace(sibling, **shared))
 
-    def _create_next(self, item: Item) -> None:
+    def _create_next(self, uow: UnitOfWork, item: Item) -> None:
         if item.recurrence_id is None or anchor_of(item) is None:
             return
-        rule = self._rule_of(item.recurrence_id)
-        series = self._series_items(item.recurrence_id)
+        rule = self._rule_of(uow, item.recurrence_id)
+        series = self._series_items(uow, item.recurrence_id)
         template = template_of(series)
         if rule is None or template is None:
             return
         day = next_date_after(rule, anchor_of(template), anchor_of(item))
         if day is not None:
-            self._store(occurrences_to_create(series, rule, day, day))
+            self._store(uow, occurrences_to_create(series, rule, day, day))
 
-    def _store(self, items: List[Item]) -> None:
-        if not items:
-            return
-        with self._ctx.items() as repo:
-            for item in items:
-                repo.create(item)
+    def _store(self, uow: UnitOfWork, items: List[Item]) -> None:
+        for item in items:
+            uow.items.create(item)
 
-    def _series_items(self, recurrence_id: int) -> List[Item]:
-        with self._ctx.recurrences() as repo:
-            item_ids = repo.get_item_ids(recurrence_id)
-        with self._ctx.items() as repo:
-            return [item for item in (repo.get(item_id) for item_id in item_ids) if item is not None]
+    def _series_items(self, uow: UnitOfWork, recurrence_id: int) -> List[Item]:
+        return of_kind(uow.items.list_by_recurrence(recurrence_id), (Task, Event))
 
-    def _rule_of(self, recurrence_id: int) -> Optional[RecurrenceRule]:
-        with self._ctx.recurrences() as repo:
-            recurrence = repo.get(recurrence_id)
+    def _rule_of(self, uow: UnitOfWork, recurrence_id: int) -> Optional[RecurrenceRule]:
+        recurrence = uow.recurrences.get(recurrence_id)
         if recurrence is None:
             return None
         return RecurrenceRule(recurrence.frequency, recurrence.interval, recurrence.end_date, recurrence.max_occurrences)

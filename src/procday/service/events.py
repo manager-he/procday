@@ -7,7 +7,7 @@ from typing import List, Optional
 from procday.domain.item import Event
 from procday.domain.recurrence import RecurrenceRule
 from procday.logging.logging import get_logger
-from procday.service.context import ServiceContext, as_kind, of_kind
+from procday.service.context import ServiceContext, find_kind, of_kind
 from procday.service.series import SeriesService
 from procday.service.validation import EVENT_STATUSES, require_choice, require_title
 
@@ -40,50 +40,45 @@ class EventService:
         location: Optional[str] = None,
         link: Optional[str] = None,
         recurrence: Optional[RecurrenceRule] = None,
-    ) -> Optional[Event]:
+    ) -> Event:
         """Create an event; title is required, status starts as todo."""
         require_title(title)
-        event = Event(
-            title=title,
-            user_id=user_id,
-            description=description,
-            tags=list(tags or []),
-            begin_date=begin_date,
-            begin_time=begin_time,
-            end_date=end_date,
-            end_time=end_time,
-            location=location,
-            link=link,
-            recurrence_id=self._series.store_rule(user_id, recurrence),
-        )
         logger.info(f"Service: creating event '{title}' for user {user_id}")
-        with self._ctx.items() as repo:
-            return repo.create(event)
+        with self._ctx.unit_of_work() as uow:
+            event = Event(
+                title=title,
+                user_id=user_id,
+                description=description,
+                tags=list(tags or []),
+                begin_date=begin_date,
+                begin_time=begin_time,
+                end_date=end_date,
+                end_time=end_time,
+                location=location,
+                link=link,
+                recurrence_id=self._series.store_rule(uow, user_id, recurrence),
+            )
+            return uow.items.create(event)
 
-    def update_event(self, event_id: int, **fields) -> Optional[Event]:
+    def update_event(self, event_id: int, **fields) -> Event:
         """Partially update an event; unchanged fields are kept."""
         if "title" in fields:
             require_title(fields["title"])
         if "status" in fields:
             require_choice("status", fields["status"], EVENT_STATUSES)
-        with self._ctx.items() as repo:
-            event = as_kind(repo.get(event_id), Event)
-            if event is None:
-                logger.info(f"Service: event {event_id} not found")
-                return None
-            updated = repo.update(replace(event, **fields))
-        if updated is not None:
-            self._series.after_edit(event, updated, fields, EVENT_SHARED_FIELDS)
+        with self._ctx.unit_of_work() as uow:
+            event = find_kind(uow.items.get(event_id), Event, f"event {event_id}")
+            updated = uow.items.update(replace(event, **fields))
+            self._series.after_edit(uow, event, updated, fields, EVENT_SHARED_FIELDS)
         return updated
 
-    def set_event_status(self, event_id: int, status: str) -> Optional[Event]:
+    def set_event_status(self, event_id: int, status: str) -> Event:
         return self.update_event(event_id, status=status)
 
     def list_events_today(self, user_id: int) -> List[Event]:
         """Events that start today or span today, sorted by begin time."""
-        today = date.today()
-        self._series.materialize_user(user_id, today, today)
-        with self._ctx.items() as repo:
-            events = of_kind(repo.list_by_user(user_id), Event)
-        active = [event for event in events if spans(event, today)]
-        return sorted(active, key=lambda event: event.begin_time or time.min)
+        today = self._ctx.today()
+        with self._ctx.unit_of_work() as uow:
+            self._series.materialize_user(uow, user_id, today, today)
+            events = of_kind(uow.items.list_spanning(user_id, today, today, ("event",)), Event)
+        return sorted(events, key=lambda event: event.begin_time or time.min)

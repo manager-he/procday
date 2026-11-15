@@ -1,21 +1,26 @@
 from abc import ABC, abstractmethod
-from datetime import datetime
+from datetime import date, datetime
 from procday.domain.user import User
 from procday.domain.item import Event, Recorder, Reminder, Task
 from procday.domain.recurrence import Recurrence
 from typing import Literal, Optional, List
 
+# Write methods return the stored object or raise a ProcdayError; they never return None.
+ItemType = Literal["task", "event", "reminder", "recorder"]
+AnyItem = Task | Event | Reminder | Recorder
+
+
 class UserRepository(ABC):
     @abstractmethod
-    def create(self, user: User) -> Optional[User]:
+    def create(self, user: User) -> User:
         raise NotImplementedError
     
     @abstractmethod
-    def update(self, user: User) -> Optional[User]:
+    def update(self, user: User) -> User:
         raise NotImplementedError
 
     @abstractmethod
-    def delete(self, user_id: int) -> Optional[User]:
+    def delete(self, user_id: int) -> User:
         raise NotImplementedError
     
     @abstractmethod
@@ -30,19 +35,19 @@ class UserRepository(ABC):
 
 class ItemRepository(ABC):
     @abstractmethod
-    def create(self, item: Task | Event | Reminder | Recorder) -> Optional[Task | Event | Reminder | Recorder]:
+    def create(self, item: AnyItem) -> AnyItem:
         raise NotImplementedError
     
     @abstractmethod
-    def update(self, item: Task | Event | Reminder | Recorder) -> Optional[Task | Event | Reminder | Recorder]:
+    def update(self, item: AnyItem) -> AnyItem:
         raise NotImplementedError
 
     @abstractmethod
-    def delete(self, item_id: int) -> Optional[Task | Event | Reminder | Recorder]:
+    def delete(self, item_id: int) -> AnyItem:
         raise NotImplementedError
     
     @abstractmethod
-    def get(self, item_id: int) -> Optional[Task | Event | Reminder | Recorder]:
+    def get(self, item_id: int) -> Optional[AnyItem]:
         raise NotImplementedError
 
     # Items whose begin or deadline (end) date and time fall within the range.
@@ -54,15 +59,37 @@ class ItemRepository(ABC):
         start_datetime: datetime,
         end_datetime: datetime,
         date_field: Literal["begin", "deadline"] = "begin",
-    ) -> List[Task | Event]:
+    ) -> List[AnyItem]:
+        raise NotImplementedError
+
+    # Items whose begin date falls within the inclusive date range.
+    @abstractmethod
+    def list_starting_between(self, user_id: int, start: date, end: date, item_types: tuple[ItemType, ...]) -> List[AnyItem]:
+        raise NotImplementedError
+
+    # Items whose begin-to-end span (end defaults to begin) overlaps the inclusive date range.
+    @abstractmethod
+    def list_spanning(self, user_id: int, start: date, end: date, item_types: tuple[ItemType, ...]) -> List[AnyItem]:
         raise NotImplementedError
 
     @abstractmethod
-    def list_by_type(self, user_id: int, item_type: Literal["reminder", "recorder"]) -> List[Reminder | Recorder]:
+    def list_undated(self, user_id: int, item_type: ItemType) -> List[AnyItem]:
         raise NotImplementedError
 
     @abstractmethod
-    def list_by_user(self, user_id: int) -> List[Task | Event | Reminder | Recorder]:
+    def list_recurring(self, user_id: int) -> List[Task | Event]:
+        raise NotImplementedError
+
+    @abstractmethod
+    def list_by_recurrence(self, recurrence_id: int) -> List[Task | Event]:
+        raise NotImplementedError
+
+    @abstractmethod
+    def list_by_type(self, user_id: int, item_type: ItemType) -> List[AnyItem]:
+        raise NotImplementedError
+
+    @abstractmethod
+    def list_by_user(self, user_id: int) -> List[AnyItem]:
         raise NotImplementedError
 
     @abstractmethod
@@ -72,15 +99,15 @@ class ItemRepository(ABC):
 
 class RecurrenceRepository(ABC):
     @abstractmethod
-    def create(self, recurrence: Recurrence) -> Optional[Recurrence]:
+    def create(self, recurrence: Recurrence) -> Recurrence:
         raise NotImplementedError
 
     @abstractmethod
-    def update(self, recurrence: Recurrence) -> Optional[Recurrence]:
+    def update(self, recurrence: Recurrence) -> Recurrence:
         raise NotImplementedError
 
     @abstractmethod
-    def delete(self, recurrence_id: int) -> Optional[Recurrence]:
+    def delete(self, recurrence_id: int) -> Recurrence:
         raise NotImplementedError
 
     @abstractmethod

@@ -4,9 +4,7 @@ from datetime import date, time, timedelta
 from procday.config import load_user_config
 from procday.console import Console
 from procday.persistence.factory import PersistenceFactory
-from procday.persistence.db import DBUserRepository
 from procday.service.service import Service
-from procday.domain.user import User
 from procday.logging.logging import setup_applevel_logger, get_logger
 
 url = "sqlite://"

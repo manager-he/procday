@@ -77,7 +77,7 @@ def test_complete_task_marks_it_completed(service):
 def test_complete_task_reports_missing_id(service):
     output = run_console(service, ["4", "abc", "999", "q"])
     assert "Please enter a number." in output
-    assert "Task not found." in output
+    assert "Error: task 999 not found" in output
 
 
 def test_add_event_then_list_today(service):

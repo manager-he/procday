@@ -51,8 +51,8 @@ class SummaryService:
         self._records = records
 
     def weekly_summary(self, user_id: int, reference_date: date) -> WeeklySummary:
-        with self._ctx.items() as repo:
-            tasks = of_kind(repo.list_by_user(user_id), Task)
+        with self._ctx.unit_of_work() as uow:
+            tasks = of_kind(uow.items.list_by_user(user_id), Task)
         return build_weekly_summary(tasks, reference_date)
 
     def monthly_recorder_overview(self, user_id: int, year: int, month: int) -> RecorderOverview:

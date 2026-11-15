@@ -33,19 +33,19 @@ class ServiceInterface(ABC):
         tags: Optional[List[str]] = None,
         priority: int = DEFAULT_PRIORITY,
         recurrence: Optional[RecurrenceRule] = None,
-    ) -> Optional[Task]:
+    ) -> Task:
         raise NotImplementedError
 
     @abstractmethod
-    def update_task(self, task_id: int, **fields) -> Optional[Task]:
+    def update_task(self, task_id: int, **fields) -> Task:
         raise NotImplementedError
 
     @abstractmethod
-    def complete_task(self, task_id: int) -> Optional[Task]:
+    def complete_task(self, task_id: int) -> Task:
         raise NotImplementedError
 
     @abstractmethod
-    def reopen_task(self, task_id: int) -> Optional[Task]:
+    def reopen_task(self, task_id: int) -> Task:
         raise NotImplementedError
 
     @abstractmethod
@@ -71,15 +71,15 @@ class ServiceInterface(ABC):
         location: Optional[str] = None,
         link: Optional[str] = None,
         recurrence: Optional[RecurrenceRule] = None,
-    ) -> Optional[Event]:
+    ) -> Event:
         raise NotImplementedError
 
     @abstractmethod
-    def update_event(self, event_id: int, **fields) -> Optional[Event]:
+    def update_event(self, event_id: int, **fields) -> Event:
         raise NotImplementedError
 
     @abstractmethod
-    def set_event_status(self, event_id: int, status: str) -> Optional[Event]:
+    def set_event_status(self, event_id: int, status: str) -> Event:
         raise NotImplementedError
 
     @abstractmethod
@@ -93,7 +93,7 @@ class ServiceInterface(ABC):
         frequency: str,
         interval: int = 1,
         end_date: Optional[date] = None,
-    ) -> Optional[Recurrence]:
+    ) -> Recurrence:
         raise NotImplementedError
 
     @abstractmethod
@@ -114,23 +114,23 @@ class ServiceInterface(ABC):
         begin_date: Optional[date] = None,
         begin_time: Optional[time] = None,
         tags: Optional[List[str]] = None,
-    ) -> Optional[Reminder]:
+    ) -> Reminder:
         raise NotImplementedError
 
     @abstractmethod
-    def update_reminder(self, reminder_id: int, **fields) -> Optional[Reminder]:
+    def update_reminder(self, reminder_id: int, **fields) -> Reminder:
         raise NotImplementedError
 
     @abstractmethod
-    def finish_reminder(self, reminder_id: int) -> Optional[Reminder]:
+    def finish_reminder(self, reminder_id: int) -> Reminder:
         raise NotImplementedError
 
     @abstractmethod
-    def reopen_reminder(self, reminder_id: int) -> Optional[Reminder]:
+    def reopen_reminder(self, reminder_id: int) -> Reminder:
         raise NotImplementedError
 
     @abstractmethod
-    def delete_reminder(self, reminder_id: int) -> Optional[Reminder]:
+    def delete_reminder(self, reminder_id: int) -> Reminder:
         raise NotImplementedError
 
     @abstractmethod
@@ -151,15 +151,15 @@ class ServiceInterface(ABC):
         record_date: Optional[date] = None,
         record_class: Optional[str] = None,
         tags: Optional[List[str]] = None,
-    ) -> Optional[Recorder]:
+    ) -> Recorder:
         raise NotImplementedError
 
     @abstractmethod
-    def update_record(self, record_id: int, **fields) -> Optional[Recorder]:
+    def update_record(self, record_id: int, **fields) -> Recorder:
         raise NotImplementedError
 
     @abstractmethod
-    def delete_record(self, record_id: int) -> Optional[Recorder]:
+    def delete_record(self, record_id: int) -> Recorder:
         raise NotImplementedError
 
     @abstractmethod

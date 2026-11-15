@@ -1,4 +1,4 @@
-from typing import List, Optional, Tuple
+from typing import List, Tuple
 
 from procday.domain.item import Event, Recorder, Reminder, Task
 from procday.domain.recurrence import Recurrence
@@ -6,6 +6,7 @@ from procday.domain.summary import RecorderOverview, WeeklySummary
 from procday.domain.user import User
 from procday.logging.logging import get_logger
 from procday.persistence.factory import PersistenceFactory
+from procday.service.clock import Clock
 from procday.service.context import ServiceContext
 from procday.service.events import EventService
 from procday.service.interface import ServiceInterface
@@ -22,10 +23,10 @@ logger = get_logger(__name__)
 class Service(ServiceInterface):
     """Public entry point; each call is delegated to the service module that owns it."""
 
-    def __init__(self, repo_factory: PersistenceFactory, from_db: bool = True) -> None:
+    def __init__(self, repo_factory: PersistenceFactory, from_db: bool = True, clock: Clock | None = None) -> None:
         self.repo_factory = repo_factory
         self.from_db = from_db
-        ctx = ServiceContext(repo_factory, from_db)
+        ctx = ServiceContext(repo_factory, from_db, clock)
         series = SeriesService(ctx)
         self._series = series
         self._users = UserService(ctx)
@@ -42,16 +43,16 @@ class Service(ServiceInterface):
     def get_user_names(self, *args, **kwargs) -> List[str]:
         return self._users.get_user_names(*args, **kwargs)
 
-    def create_task(self, *args, **kwargs) -> Optional[Task]:
+    def create_task(self, *args, **kwargs) -> Task:
         return self._tasks.create_task(*args, **kwargs)
 
-    def update_task(self, *args, **kwargs) -> Optional[Task]:
+    def update_task(self, *args, **kwargs) -> Task:
         return self._tasks.update_task(*args, **kwargs)
 
-    def complete_task(self, *args, **kwargs) -> Optional[Task]:
+    def complete_task(self, *args, **kwargs) -> Task:
         return self._tasks.complete_task(*args, **kwargs)
 
-    def reopen_task(self, *args, **kwargs) -> Optional[Task]:
+    def reopen_task(self, *args, **kwargs) -> Task:
         return self._tasks.reopen_task(*args, **kwargs)
 
     def list_tasks_starting(self, *args, **kwargs) -> List[Task]:
@@ -60,19 +61,19 @@ class Service(ServiceInterface):
     def list_tasks_due_today(self, *args, **kwargs) -> List[Task]:
         return self._tasks.list_tasks_due_today(*args, **kwargs)
 
-    def create_event(self, *args, **kwargs) -> Optional[Event]:
+    def create_event(self, *args, **kwargs) -> Event:
         return self._events.create_event(*args, **kwargs)
 
-    def update_event(self, *args, **kwargs) -> Optional[Event]:
+    def update_event(self, *args, **kwargs) -> Event:
         return self._events.update_event(*args, **kwargs)
 
-    def set_event_status(self, *args, **kwargs) -> Optional[Event]:
+    def set_event_status(self, *args, **kwargs) -> Event:
         return self._events.set_event_status(*args, **kwargs)
 
     def list_events_today(self, *args, **kwargs) -> List[Event]:
         return self._events.list_events_today(*args, **kwargs)
 
-    def create_recurrence(self, *args, **kwargs) -> Optional[Recurrence]:
+    def create_recurrence(self, *args, **kwargs) -> Recurrence:
         return self._series.create_recurrence(*args, **kwargs)
 
     def list_occurrences(self, *args, **kwargs) -> List[Task | Event]:
@@ -81,31 +82,31 @@ class Service(ServiceInterface):
     def weekly_summary(self, *args, **kwargs) -> WeeklySummary:
         return self._summary.weekly_summary(*args, **kwargs)
 
-    def create_reminder(self, *args, **kwargs) -> Optional[Reminder]:
+    def create_reminder(self, *args, **kwargs) -> Reminder:
         return self._reminders.create_reminder(*args, **kwargs)
 
-    def update_reminder(self, *args, **kwargs) -> Optional[Reminder]:
+    def update_reminder(self, *args, **kwargs) -> Reminder:
         return self._reminders.update_reminder(*args, **kwargs)
 
-    def finish_reminder(self, *args, **kwargs) -> Optional[Reminder]:
+    def finish_reminder(self, *args, **kwargs) -> Reminder:
         return self._reminders.finish_reminder(*args, **kwargs)
 
-    def reopen_reminder(self, *args, **kwargs) -> Optional[Reminder]:
+    def reopen_reminder(self, *args, **kwargs) -> Reminder:
         return self._reminders.reopen_reminder(*args, **kwargs)
 
-    def delete_reminder(self, *args, **kwargs) -> Optional[Reminder]:
+    def delete_reminder(self, *args, **kwargs) -> Reminder:
         return self._reminders.delete_reminder(*args, **kwargs)
 
     def list_reminders(self, *args, **kwargs) -> List[Reminder]:
         return self._reminders.list_reminders(*args, **kwargs)
 
-    def create_record(self, *args, **kwargs) -> Optional[Recorder]:
+    def create_record(self, *args, **kwargs) -> Recorder:
         return self._records.create_record(*args, **kwargs)
 
-    def update_record(self, *args, **kwargs) -> Optional[Recorder]:
+    def update_record(self, *args, **kwargs) -> Recorder:
         return self._records.update_record(*args, **kwargs)
 
-    def delete_record(self, *args, **kwargs) -> Optional[Recorder]:
+    def delete_record(self, *args, **kwargs) -> Recorder:
         return self._records.delete_record(*args, **kwargs)
 
     def list_records(self, *args, **kwargs) -> List[Recorder]:

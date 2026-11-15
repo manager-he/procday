@@ -1,39 +1,35 @@
+from typing import Dict, List, Optional
+
+from procday.domain.errors import ConflictError, NotFoundError
 from procday.domain.user import User
-from typing import List, Optional
 from .interface import UserRepository
 
-cache_for_memory_repo = {}
 
 class InMemoryUserRepository(UserRepository):
-    def __init__(self) -> None:
-        super().__init__()
+    def __init__(self, users: Dict[int, User]) -> None:
+        self._users = users
 
-    def __enter__(self):
-        if 'user' not in cache_for_memory_repo:
-            cache_for_memory_repo['user'] = {}
-        self._users = cache_for_memory_repo['user']
-        return self
+    def create(self, user: User) -> User:
+        if user.id in self._users:
+            raise ConflictError(f"user {user.id} already exists")
+        self._users[user.id] = user
+        return user
 
-    def __exit__(self, exc_type, exc, tb):
-        pass
+    def update(self, user: User) -> User:
+        self._require(user.id)
+        self._users[user.id] = user
+        return user
 
-    def create(self, user: User) -> Optional[User]:
-        if self.get(user_id=user.id) is None:
-            self._users[user.id] = user
-            return user
-
-    def update(self, user: User) -> Optional[User]:
-        if self.get(user_id=user.id):
-            self._users[user.id] = user
-            return user
-
-    def delete(self, user_id: int) -> Optional[User]:
-        if self.get(user_id=user_id):
-            del self._users[user_id]
-            return self._users[user_id]
+    def delete(self, user_id: int) -> User:
+        self._require(user_id)
+        return self._users.pop(user_id)
 
     def get(self, user_id: int) -> Optional[User]:
-        return self._users.get(user_id, None)
+        return self._users.get(user_id)
 
     def list_all_ids(self) -> List[int]:
-        return list(self._users.keys())
+        return list(self._users)
+
+    def _require(self, user_id: int) -> None:
+        if user_id not in self._users:
+            raise NotFoundError(f"user {user_id} not found")

@@ -3,6 +3,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Callable, Dict, List, Optional
 
 from procday.config import UserConfig, load_user_config
+from procday.domain.errors import ProcdayError
 from procday.service.service import Service
 
 MENU = """
@@ -73,7 +74,7 @@ class Console:
                 continue
             try:
                 handler()
-            except ValueError as error:
+            except ProcdayError as error:
                 self.output_fn(f"Error: {error}")
 
     def show_users(self) -> None:
@@ -95,10 +96,8 @@ class Console:
 
     def complete_task(self) -> None:
         task_id = self._ask_int("Task id: ")
-        if self.service.complete_task(task_id) is None:
-            self.output_fn("Task not found.")
-        else:
-            self.output_fn(f"Completed task {task_id}.")
+        task = self.service.complete_task(task_id)
+        self.output_fn(f"Completed task {task.id}.")
 
     def add_event(self) -> None:
         title = self._ask("Event title: ")
@@ -124,10 +123,7 @@ class Console:
         reminder = self.service.create_reminder(
             self.user_config.default_id, title, begin_date=begin, begin_time=begin_time, tags=tags
         )
-        if reminder is None:
-            self.output_fn("Could not create reminder.")
-        else:
-            self.output_fn(f"Created reminder {reminder.id}: {reminder.title}")
+        self.output_fn(f"Created reminder {reminder.id}: {reminder.title}")
 
     def list_reminders(self) -> None:
         include_finished = self._ask("Include finished? (y/N): ").lower() == "y"
@@ -140,17 +136,13 @@ class Console:
 
     def finish_reminder(self) -> None:
         reminder_id = self._ask_int("Reminder id: ")
-        if self.service.finish_reminder(reminder_id) is None:
-            self.output_fn("Reminder not found.")
-        else:
-            self.output_fn(f"Finished reminder {reminder_id}.")
+        self.service.finish_reminder(reminder_id)
+        self.output_fn(f"Finished reminder {reminder_id}.")
 
     def delete_reminder(self) -> None:
         reminder_id = self._ask_int("Reminder id: ")
-        if self.service.delete_reminder(reminder_id) is None:
-            self.output_fn("Reminder not found.")
-        else:
-            self.output_fn(f"Deleted reminder {reminder_id}.")
+        self.service.delete_reminder(reminder_id)
+        self.output_fn(f"Deleted reminder {reminder_id}.")
 
     def add_record(self) -> None:
         title = self._ask("Record title: ")
@@ -168,10 +160,7 @@ class Console:
             record_class=record_class,
             tags=tags,
         )
-        if record is None:
-            self.output_fn("Could not create record.")
-        else:
-            self.output_fn(f"Created record {record.id}: {record.title} {record.value} {record.unit}")
+        self.output_fn(f"Created record {record.id}: {record.title} {record.value} {record.unit}")
 
     def list_records(self) -> None:
         start = self._ask_date("Start date", required=True)
@@ -188,10 +177,8 @@ class Console:
 
     def delete_record(self) -> None:
         record_id = self._ask_int("Record id: ")
-        if self.service.delete_record(record_id) is None:
-            self.output_fn("Record not found.")
-        else:
-            self.output_fn(f"Deleted record {record_id}.")
+        self.service.delete_record(record_id)
+        self.output_fn(f"Deleted record {record_id}.")
 
     def list_tags(self) -> None:
         tags = self.service.list_tags(self.user_config.default_id)
