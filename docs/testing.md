@@ -51,24 +51,16 @@ Rare:
  - Invalid frequency on readback raises
  - In-memory user repository lists all ids
 
-### Item service (`test_item_service.py`)
+### Service package (`tests/unit/service/`)
 
-Common:
- - Task create defaults, complete and reopen, update keeps unchanged fields
- - Listing tasks starting today or due today, sorted by priority
- - Event create keeps link and location, lists events spanning today
- - Recurring task and event expand into occurrences
- - Completing a recurring task creates the next occurrence
- - Shared fields update the whole series
- - Weekly summary of completed and unfinished tasks
+One module per service area. The shared `service` fixture (in-memory SQLite) lives in `tests/conftest.py`.
 
-Rare:
- - Empty title and unknown status are rejected
- - Unknown event status is rejected
- - Invalid recurrence frequency or rule is rejected
- - Finished event creates next occurrence only within `max_occurrences`
- - Undated items and out-of-window items are skipped in occurrence listing
- - Reversed date range is rejected
+- `test_tasks.py`: task create defaults, complete and reopen, update, listing starting today or due today, sorted by priority. Pure: `order_tasks`, `with_completion`.
+- `test_events.py`: event create keeps link and location, lists events spanning today, unknown status and invalid recurrence rejected. Pure: `spans`.
+- `test_series.py`: recurrence validation, recurring task and event occurrences, completing creates the next occurrence, shared fields update the whole series, `max_occurrences`, reversed range rejected. Pure: `anchor_of`, `template_of`, `copy_on`, `occurrences_to_create`, `is_finished`.
+- `test_summary.py`: weekly summary and monthly recorder overview. Pure: `build_weekly_summary`, `build_recorder_overview`.
+- `test_validation.py`: pure input rules and tag normalization.
+- `test_service_behavior.py`: characterization tests locking the behavior of the service facade.
 
 ### Recurrence (`test_recurrence.py`)
 
@@ -85,23 +77,8 @@ Rare:
  - Yearly leap day clamps in a non-leap year
  - Invalid rule is rejected
 
-### Reminder and record service (`test_reminder_record_service.py`)
-
-Common:
- - Reminder without date can be finished and reopened
- - Listing reminders filtered by normalized tag
- - Reminders do not appear as tasks
- - Record defaults to today and daily class
- - Listing records by date range and tag
- - Monthly overview totals by unit and by tag
- - Listing and renaming tags with counts
-
-Rare:
- - Reminder time requires a date
- - Updating a reminder rejects status changes
- - Record rejects bad value and unit
- - Updating a record rejects unknown fields
- - Rename returns the number of records changed
+- `test_reminders.py`: reminder without date can be finished and reopened, listing filtered by normalized tag, reminders do not appear as tasks, reminder time requires a date, updating a reminder rejects status changes.
+- `test_records.py`: record defaults to today and daily class, listing by date range and tag, record rejects bad value and unit, updating a record rejects unknown fields, listing and renaming tags with counts.
 
 ### User service (`test_user_service.py`)
 

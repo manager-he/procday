@@ -7,6 +7,7 @@ from procday.domain.item import Event, Recorder, Reminder, Task
 from procday.domain.recurrence import Recurrence, RecurrenceRule
 from procday.domain.summary import RecorderOverview, WeeklySummary
 from procday.domain.user import User
+from procday.service.validation import DEFAULT_PRIORITY
 
 
 class ServiceInterface(ABC):
@@ -30,7 +31,7 @@ class ServiceInterface(ABC):
         ddl_date: Optional[date] = None,
         ddl_time: Optional[time] = None,
         tags: Optional[List[str]] = None,
-        priority: int = 4,
+        priority: int = DEFAULT_PRIORITY,
         recurrence: Optional[RecurrenceRule] = None,
     ) -> Optional[Task]:
         raise NotImplementedError

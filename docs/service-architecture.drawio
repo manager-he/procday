@@ -1,0 +1,176 @@
+<mxfile host="65bd71144e">
+    <diagram id="service-architecture" name="Service architecture">
+        <mxGraphModel dx="2522" dy="839" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1300" pageHeight="960" math="0" shadow="0">
+            <root>
+                <mxCell id="0"/>
+                <mxCell id="1" parent="0"/>
+                <mxCell id="console" link="../src/procday/console.py" parent="1" style="rounded=1;whiteSpace=wrap;fillColor=#f5f5f5;strokeColor=#666666;" value="Console and main&#xa;console.py, main.py" vertex="1">
+                    <mxGeometry height="60" width="200" x="40" y="40" as="geometry"/>
+                </mxCell>
+                <mxCell id="iface" link="../src/procday/service/interface.py" parent="1" style="rounded=1;whiteSpace=wrap;fillColor=#e1d5e7;strokeColor=#9673a6;" value="ServiceInterface&#xa;service/interface.py&#xa;public method contract" vertex="1">
+                    <mxGeometry height="60" width="200" x="480" y="20" as="geometry"/>
+                </mxCell>
+                <mxCell id="service" link="../src/procday/service/service.py" parent="1" style="rounded=1;whiteSpace=wrap;fillColor=#d5e8d4;strokeColor=#82b366;" value="Service (facade)&#xa;service/service.py&#xa;delegates each call" vertex="1">
+                    <mxGeometry height="70" width="200" x="300" y="160" as="geometry"/>
+                </mxCell>
+                <mxCell id="user" link="../src/procday/service/users.py" parent="1" style="rounded=1;whiteSpace=wrap;fillColor=#dae8fc;strokeColor=#6c8ebf;" value="UserService&#xa;users.py&#xa;create_user&#xa;get_user_names" vertex="1">
+                    <mxGeometry height="90" width="170" x="-50" y="250" as="geometry"/>
+                </mxCell>
+                <mxCell id="summary" link="../src/procday/service/summary.py" parent="1" style="rounded=1;whiteSpace=wrap;fillColor=#dae8fc;strokeColor=#6c8ebf;" value="SummaryService&#xa;summary.py&#xa;weekly_summary&#xa;monthly_recorder_overview" vertex="1">
+                    <mxGeometry height="90" width="170" x="1110" y="310" as="geometry"/>
+                </mxCell>
+                <mxCell id="series" link="../src/procday/service/series.py" parent="1" style="rounded=1;whiteSpace=wrap;fillColor=#ffe6cc;strokeColor=#d79b00;" value="SeriesService&#xa;series.py&#xa;create_recurrence, store_rule&#xa;list_occurrences, after_edit" vertex="1">
+                    <mxGeometry height="80" width="220" x="-210" y="470" as="geometry"/>
+                </mxCell>
+                <mxCell id="ctx" link="../src/procday/service/context.py" parent="1" style="rounded=1;whiteSpace=wrap;fillColor=#fff2cc;strokeColor=#d6b656;" value="ServiceContext&#xa;service/context.py&#xa;items(), recurrences(), users()" vertex="1">
+                    <mxGeometry height="70" width="280" x="380" y="600" as="geometry"/>
+                </mxCell>
+                <mxCell id="factory" link="../src/procday/persistence/factory.py" parent="1" style="rounded=1;whiteSpace=wrap;fillColor=#fff2cc;strokeColor=#d6b656;" value="PersistenceFactory&#xa;persistence/factory.py" vertex="1">
+                    <mxGeometry height="60" width="280" x="380" y="720" as="geometry"/>
+                </mxCell>
+                <mxCell id="itemrepo" link="../src/procday/persistence/db.py" parent="1" style="rounded=1;whiteSpace=wrap;fillColor=#f5f5f5;strokeColor=#666666;" value="Item repository&#xa;persistence/db.py" vertex="1">
+                    <mxGeometry height="60" width="200" x="200" y="840" as="geometry"/>
+                </mxCell>
+                <mxCell id="reciorepo" link="../src/procday/persistence/db.py" parent="1" style="rounded=1;whiteSpace=wrap;fillColor=#f5f5f5;strokeColor=#666666;" value="Recurrence repository&#xa;persistence/db.py" vertex="1">
+                    <mxGeometry height="60" width="200" x="430" y="840" as="geometry"/>
+                </mxCell>
+                <mxCell id="userrepo" link="../src/procday/persistence/memory.py" parent="1" style="rounded=1;whiteSpace=wrap;fillColor=#f5f5f5;strokeColor=#666666;" value="User repository&#xa;persistence/db.py (DB)&#xa;persistence/memory.py (in memory)" vertex="1">
+                    <mxGeometry height="70" width="240" x="660" y="840" as="geometry"/>
+                </mxCell>
+                <mxCell id="pure" parent="1" style="rounded=1;whiteSpace=wrap;fillColor=#ffffff;strokeColor=#999999;dashed=1;align=left;" value="Pure helpers (no repository access)&#xa;validation.py: input rules, normalization&#xa;series.py: occurrences_to_create, copy_on&#xa;tasks.py, events.py: order_tasks, spans&#xa;summary.py: build_weekly_summary, build_recorder_overview&#xa;recurrence.py: expand_dates, next_date_after" vertex="1">
+                    <mxGeometry height="140" width="340" x="715" y="430" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_console_service" edge="1" parent="1" source="console" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=open;" target="service">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_service_iface" edge="1" parent="1" source="service" style="edgeStyle=orthogonalEdgeStyle;rounded=0;dashed=1;endArrow=block;endFill=0;" target="iface" value="implements">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_service_user" edge="1" parent="1" source="service" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=open;" target="user">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_service_tasks" edge="1" parent="1" source="service" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=open;" target="tasks">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_service_events" edge="1" parent="1" source="service" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=open;" target="events">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_service_reminders" edge="1" parent="1" source="service" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=open;" target="reminders">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_service_records" edge="1" parent="1" source="service" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=open;" target="records">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_service_summary" edge="1" parent="1" source="service" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=open;" target="summary">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_service_series" edge="1" parent="1" source="service" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=open;" target="series">
+                    <mxGeometry relative="1" x="0.5822" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_tasks_series" edge="1" parent="1" source="tasks" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=open;dashed=1;" target="series" value="uses">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="315" y="440"/>
+                            <mxPoint x="-100" y="440"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_events_series" edge="1" parent="1" source="events" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=open;dashed=1;" target="series" value="uses">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="505" y="410"/>
+                            <mxPoint x="-100" y="410"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_summary_records" edge="1" parent="1" source="summary" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=open;dashed=1;" target="records" value="uses list_records">
+                    <mxGeometry relative="1" x="0.1429" y="-15" as="geometry">
+                        <mxPoint as="offset"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_user_ctx" edge="1" parent="1" source="user" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=open;" target="ctx">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="105" y="570"/>
+                            <mxPoint x="520" y="570"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_tasks_ctx" edge="1" parent="1" source="tasks" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=open;" target="ctx">
+                    <mxGeometry relative="1" x="0.0024" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="315" y="500"/>
+                            <mxPoint x="520" y="500"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_events_ctx" edge="1" parent="1" source="events" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=open;" target="ctx">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="520" y="440"/>
+                            <mxPoint x="520" y="440"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_reminders_ctx" edge="1" parent="1" source="reminders" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=open;" target="ctx">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="695" y="570"/>
+                            <mxPoint x="520" y="570"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_records_ctx" edge="1" parent="1" source="records" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=open;" target="ctx">
+                    <mxGeometry relative="1" x="0.0017" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="885" y="500"/>
+                            <mxPoint x="520" y="500"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_summary_ctx" edge="1" parent="1" source="summary" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=open;" target="ctx">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="1075" y="570"/>
+                            <mxPoint x="520" y="570"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_series_ctx" edge="1" parent="1" source="series" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=open;" target="ctx">
+                    <mxGeometry relative="1" x="0.0345" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="500" y="510"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_ctx_factory" edge="1" parent="1" source="ctx" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=open;" target="factory">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_factory_item" edge="1" parent="1" source="factory" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=open;" target="itemrepo">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_factory_recurrence" edge="1" parent="1" source="factory" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=open;" target="reciorepo">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_factory_user" edge="1" parent="1" source="factory" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=open;" target="userrepo">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="N035PmVQQ2WDLTUi_lKV-1" parent="1" style="swimlane;whiteSpace=wrap;html=1;" value="Core Bussiness Logic" vertex="1">
+                    <mxGeometry height="150" width="770" x="210" y="270" as="geometry"/>
+                </mxCell>
+                <mxCell id="tasks" link="../src/procday/service/tasks.py" parent="N035PmVQQ2WDLTUi_lKV-1" style="rounded=1;whiteSpace=wrap;fillColor=#dae8fc;strokeColor=#6c8ebf;" value="TaskService&#xa;tasks.py&#xa;create, update, complete, reopen task&#xa;list_tasks_starting, list_tasks_due_today" vertex="1">
+                    <mxGeometry height="90" width="170" x="20" y="40" as="geometry"/>
+                </mxCell>
+                <mxCell id="events" link="../src/procday/service/events.py" parent="N035PmVQQ2WDLTUi_lKV-1" style="rounded=1;whiteSpace=wrap;fillColor=#dae8fc;strokeColor=#6c8ebf;" value="EventService&#xa;events.py&#xa;create, update event&#xa;set_event_status, list_events_today" vertex="1">
+                    <mxGeometry height="90" width="170" x="210" y="40" as="geometry"/>
+                </mxCell>
+                <mxCell id="reminders" link="../src/procday/service/reminders.py" parent="N035PmVQQ2WDLTUi_lKV-1" style="rounded=1;whiteSpace=wrap;fillColor=#dae8fc;strokeColor=#6c8ebf;" value="ReminderService&#xa;reminders.py&#xa;create, update, finish, reopen, delete&#xa;list_reminders" vertex="1">
+                    <mxGeometry height="90" width="170" x="400" y="40" as="geometry"/>
+                </mxCell>
+                <mxCell id="records" link="../src/procday/service/records.py" parent="N035PmVQQ2WDLTUi_lKV-1" style="rounded=1;whiteSpace=wrap;fillColor=#dae8fc;strokeColor=#6c8ebf;" value="RecordService&#xa;records.py&#xa;create, update, delete record&#xa;list_records, list_tags, rename_tag" vertex="1">
+                    <mxGeometry height="90" width="170" x="590" y="40" as="geometry"/>
+                </mxCell>
+            </root>
+        </mxGraphModel>
+    </diagram>
+</mxfile>

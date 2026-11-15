@@ -78,7 +78,7 @@ Business logic entry point in [service](src/procday/service/service.py) ([servic
 
 ## Service Methods (Task, Event, Recurrence, Statistics)
 
-Implemented in [service](src/procday/service/service.py). Validation failures raise `ValueError`.
+[Service](src/procday/service/service.py) is a facade that delegates each call to the module owning it: [tasks](src/procday/service/tasks.py), [events](src/procday/service/events.py), [reminders](src/procday/service/reminders.py), [records](src/procday/service/records.py), [summary](src/procday/service/summary.py), [series](src/procday/service/series.py), and [users](src/procday/service/users.py). Shared validation lives in [validation](src/procday/service/validation.py). Validation failures raise `ValueError`.
 
 ### Identity (User 01)
 
