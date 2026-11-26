@@ -1,41 +1,42 @@
 import argparse
-from datetime import date, time, timedelta
+from datetime import date
+from pathlib import Path
 
-from procday.config import load_user_config
-from procday.console import Console
+from procday.logging.logging import get_logger, setup_applevel_logger
 from procday.persistence.factory import PersistenceFactory
+from procday.presentation.console import ConsoleApp
+from procday.presentation.console.dev_data import build_sample_data
 from procday.service.service import Service
-from procday.logging.logging import setup_applevel_logger, get_logger
-
-url = "sqlite://"
-logging_path = ".log/main.log"
-setup_applevel_logger("procday", file_name=logging_path)
-logger = get_logger(__name__)
-
-def seed_sample_data(service: Service, user_ids: list[int], user_id: int) -> None:
-    for uid in user_ids:
-        service.create_user(f'name{uid}', uid=uid)
-    today = date.today()
-    service.create_task(user_id, "Buy milk")
-    service.create_task(user_id, "Write report", ddl_date=today)
-    service.create_task(user_id, "Pay rent", target_date=today + timedelta(days=2), priority=1)
-    service.create_event(user_id, "Team standup", begin_date=today, begin_time=time(9, 0))
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser(description="ProcDay")
-    parser.add_argument("--dev", action="store_true", help="start with sample data for testing")
+def main(argv=None) -> None:
+    parser = argparse.ArgumentParser(description="ProcDay personal planning console")
+    parser.add_argument("--dev", action="store_true", help="use temporary SQLite storage and load sample data")
+    parser.add_argument("--db", type=Path, help="SQLite database file (default: ~/.procday/procday.db)")
     args = parser.parse_args(argv)
+    if args.dev and args.db is not None:
+        parser.error("--db cannot be combined with --dev")
 
-    logger.info("Start ProcDay!")
-    repo_factory = PersistenceFactory()
-    repo_factory.config_db(url, clean_mode = True, echo = False)
-    service = Service(repo_factory, from_db=True)
-    user_config = load_user_config()
+    data_dir = Path.home() / ".procday"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    setup_applevel_logger(file_name=data_dir / "procday.log", console=False)
+    logger = get_logger(__name__)
+
+    factory = PersistenceFactory()
     if args.dev:
-        seed_sample_data(service, user_config.ids, user_config.default_id)
-    ui = Console(service, user_config=user_config)
-    ui.run()
+        database_url = "sqlite://"
+        factory.config_db(database_url, clean_mode=True)
+    else:
+        db_path = (args.db or data_dir / "procday.db").expanduser().resolve()
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        factory.config_db(f"sqlite:///{db_path}")
+
+    service = Service(factory, from_db=True)
+    if args.dev:
+        service.set_up_user("Dev user")
+        build_sample_data(service, date.today())
+    logger.info("Starting ProcDay console")
+    ConsoleApp(service, dev_mode=args.dev).run()
 
 
 if __name__ == "__main__":

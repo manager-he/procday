@@ -1,12 +1,15 @@
-"""Units of work: one transaction per service call, shared by the repositories it hands out."""
+"""Units of work: one transaction per service call, shared by the repositories it hands out.
 
-from typing import Dict, Union
+Both classes satisfy the UnitOfWork protocol in persistence.interface.
+"""
+
+from typing import Dict
 
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from procday.domain.user import User
-from procday.persistence.db import DBItemRepository, DBRecurrenceRepository, DBUserRepository
+from procday.persistence.db import DBItemRepository, DBRecurrenceRepository, DBTagRepository, DBUserRepository
 from procday.persistence.memory import InMemoryUserRepository
 
 
@@ -17,6 +20,7 @@ class DBUnitOfWork:
         self.session = Session(engine)
         self.users = DBUserRepository(self.session)
         self.items = DBItemRepository(self.session)
+        self.tags = DBTagRepository(self.session)
         self.recurrences = DBRecurrenceRepository(self.session)
 
     def __enter__(self) -> "DBUnitOfWork":
@@ -33,7 +37,7 @@ class DBUnitOfWork:
 
 
 class InMemoryUnitOfWork:
-    """Users only; items and recurrences exist only in the database."""
+    """Users only; items, tags, and recurrences exist only in the database."""
 
     def __init__(self, users: Dict[int, User]) -> None:
         self.users = InMemoryUserRepository(users)
@@ -41,6 +45,10 @@ class InMemoryUnitOfWork:
     @property
     def items(self):
         raise NotImplementedError("items are only stored in the database")
+
+    @property
+    def tags(self):
+        raise NotImplementedError("tags are only stored in the database")
 
     @property
     def recurrences(self):
@@ -51,6 +59,3 @@ class InMemoryUnitOfWork:
 
     def __exit__(self, exc_type, exc, tb) -> None:
         return None
-
-
-UnitOfWork = Union[DBUnitOfWork, InMemoryUnitOfWork]

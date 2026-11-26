@@ -2,6 +2,7 @@
 
 Procday maintains a layered architecture with three main interface layers:
 
+* [Console presentation](../src/procday/presentation/console/): Interactive menus, typed prompts, views, and feature workflows. It depends only on the service interface and domain types.
 * [Domain](src/procday/domain): Shared entity data interfaces transferred across layers.
 * [Persistence](src/procday/persistence/interface.py): Abstract repository interfaces for data access and storage operations.
     * [Repository Factory](src/procday/persistence/factory.py): Factory interface to configure and instantiate concrete repository implementations (database and in-memory).
@@ -18,8 +19,10 @@ Defines core data structures shared across layers:
 * **[Event](src/procday/domain/item.py)**: Time-bound calendar event with `title`, `user_id`, `description`, `status`, `tags`, begin date/time, end date/time, `location`, `link`, and optional `recurrence_id`.
 * **[Reminder](src/procday/domain/item.py)**: Quick note with `title`, `user_id`, `description`, optional `begin_date` and `begin_time`, `status` (todo or completed), and `tags`.
 * **[Recorder](src/procday/domain/item.py)**: Record of a past occurrence with `title`, `user_id`, `description`, `value` (`Decimal`), `unit`, record date `begin_date`, `record_class` (default `daily record`), and `tags`.
-* **[Recurrence](src/procday/domain/recurrence.py)**: Repetition rule defining recurring items by `frequency`, `interval`, `end_date`, and `max_occurrences`.
-* **[RecurrenceRule](src/procday/domain/recurrence.py)**: Input shape for `frequency`, `interval`, `end_date`, and `max_occurrences` when creating a task or event with recurrence.
+* **[Recurrence](src/procday/domain/recurrence.py)**: A stored series: `id`, `user_id`, and its `rule`.
+* **[ItemKind](src/procday/domain/kinds.py)**: Typed key for one item kind (`TASK`, `EVENT`, `REMINDER`, `RECORD`); passing it to the service decides the result type.
+* **[RecurrenceRule](src/procday/domain/recurrence.py)**: Frozen data: `frequency` (one of `RECURRENCE_FREQUENCIES`), `interval`, `end_date`, and `max_occurrences`. The request builder checks it; [series](src/procday/service/handlers/series.py) computes its dates.
+* **Item vocabulary** in [item](src/procday/domain/item.py): `TASK_STATUSES`, `EVENT_STATUSES`, `REMINDER_STATUSES`, `UNFINISHED_STATUSES`, `DEFAULT_PRIORITY`, `RECORD_CLASS_DEFAULT`.
 * **[WeeklySummary](src/procday/domain/summary.py)**: Week range with completed and unfinished task lists and their counts.
 * **[RecorderOverview](src/procday/domain/summary.py)**: Month with `month_start`, `record_count`, `totals_by_unit`, and `tag_totals` (tag, unit, total, count).
 
@@ -27,109 +30,113 @@ Defines core data structures shared across layers:
 
 # Persistence Layer
 
-Abstract repository interfaces in [persistence interface](src/procday/persistence/interface.py) decoupled from storage backends:
+Contracts in [persistence interface](src/procday/persistence/interface.py). The service layer imports only this module; the SQLAlchemy implementations live in [db](src/procday/persistence/db.py). Write methods return the stored object or raise a `ProcdayError`.
 
-## UserRepository
+## ItemQuery
 
-* `create(user: User) -> Optional[User]`: Persist a new user.
-* `update(user: User) -> Optional[User]`: Update existing user attributes.
-* `delete(user_id: int) -> Optional[User]`: Remove a user by ID.
-* `get(user_id: int) -> Optional[User]`: Retrieve a user by ID.
-* `list_all_ids() -> List[int]`: Return all stored user IDs.
+`ItemQuery[T]` is a frozen query object: one item kind, one user (both required), and optional conditions that must all hold (AND only):
+
+* `start`, `end`: inclusive date window, tested against the `on` date (`"begin"`, or `"end"` = a task's deadline).
+* `match`: `"within"` (the `on` date is in the window) or `"overlaps"` (the begin-to-end span overlaps it).
+* `dated`: `True` / `False` for items with / without the `on` date.
+* `recurrence_id`, `recurring`: series lookups (tasks and events only).
+* `statuses`, `tag`, `completed_between` (tasks only).
+
+Inconsistent combinations (half a window, a reversed window, `overlaps` without a window, recurrence on a record) raise `InvalidInputError` when the query is built.
 
 ## ItemRepository
 
-Item types `Task | Event | Reminder | Recorder` share the signatures below.
+* `get(item_id, kind) -> Optional[T]`: The item when it exists and is of that kind.
+* `find(query: ItemQuery[T]) -> List[T]`: Items matching the query, ordered by id; filtering runs in SQL.
+* `create(item) -> T`, `update(item) -> T`: The kind comes from the item's class. Updating an id that belongs to another kind raises `NotFoundError`.
+* `delete(item_id, kind) -> T`: Remove and return the item; `NotFoundError` when it is missing or of another kind.
 
-* `create(item: Task | Event) -> Optional[Task | Event]`: Persist a task or event item.
-* `update(item: Task | Event) -> Optional[Task | Event]`: Update an existing task or event.
-* `delete(item_id: int) -> Optional[Task | Event]`: Remove an item by ID.
-* `get(item_id: int) -> Optional[Task | Event]`: Retrieve an item by ID.
-* `search(user_id: int, *, start_datetime: datetime, end_datetime: datetime, date_field: Literal["begin", "deadline"] = "begin") -> List[Task | Event]`: Find items whose `begin` (start) or `deadline` (end) falls within the date-time window. A deadline without a time matches on date only.
-* `list_by_user(user_id: int) -> List[Task | Event | Reminder | Recorder]`: Retrieve all items owned by a user.
-* `list_by_type(user_id: int, item_type: Literal["reminder", "recorder"]) -> List[Reminder | Recorder]`: Retrieve all items of one type owned by a user.
-* `get_recurrence_id(item_id: int) -> Optional[int]`: Retrieve the associated recurrence pattern ID for an item.
+## TagRepository
 
-## RecurrenceRepository
+* `counts(user_id, kind=None) -> List[Tuple[str, int]]`: Tags in use with their item counts, optionally for one kind, most used first.
+* `rename(user_id, old, new) -> int`: Rename the user's tag on every item of every kind. When `new` already exists, items move to it (no duplicates) and the old tag is deleted. Returns how many items carried the old tag.
 
-* `create(recurrence: Recurrence) -> Optional[Recurrence]`: Persist a new recurrence schedule.
-* `update(recurrence: Recurrence) -> Optional[Recurrence]`: Update recurrence rule parameters.
-* `delete(recurrence_id: int) -> Optional[Recurrence]`: Remove a recurrence rule by ID.
-* `get(recurrence_id: int) -> Optional[Recurrence]`: Retrieve a recurrence rule by ID.
-* `get_item_ids(recurrence_id: int) -> List[int]`: Retrieve all item IDs associated with a recurrence rule.
+## UserRepository and RecurrenceRepository
 
-## PersistenceFactory
+* Users: `create(user)` (a user without an id is given one), `get(user_id)`, `first()` (the earliest user: the profile of a single-user install).
+* Recurrences: `create(recurrence)`, `get(recurrence_id)`.
 
-Defined in [persistence factory](src/procday/persistence/factory.py):
+## UnitOfWork and PersistenceFactory
 
-* `config_db(url, clean_mode, echo)`: Configure the underlying database connection and initialize schema.
-* `create_user_repo(from_db=True)`: Instantiate a user repository (database or in-memory).
-* `create_item_repo(from_db=True)`: Instantiate an item repository.
-* `create_recurrence_repo(from_db=True)`: Instantiate a recurrence repository.
+`UnitOfWork` is a protocol exposing `users`, `items`, `tags`, and `recurrences`; used as a context manager it commits on success and rolls back on error. `DBUnitOfWork` and `InMemoryUnitOfWork` (users only) satisfy it.
+
+[PersistenceFactory](src/procday/persistence/factory.py) satisfies `UnitOfWorkFactory`:
+
+* `config_db(url, clean_mode, echo)`: Configure the database connection and create the schema.
+* `create_unit_of_work(from_db=True) -> UnitOfWork`.
 
 ---
 
 # Service Layer
 
-Business logic entry point in [service](src/procday/service/service.py) ([service interface](src/procday/service/interface.py)):
+Entry point [Service](src/procday/service/service.py), implementing [ServiceInterface](src/procday/service/interface.py). Validation failures raise `InvalidInputError` (a `ValueError`); missing items raise `NotFoundError`.
 
-* `create_user(name, uid, email, address) -> User`: Create and persist a user profile.
-* `get_user_names(user_ids: List[int]) -> List[str]`: Retrieve formatted user identifiers and names for a list of user IDs.
+The app is **single-user**. On start the console calls `user()`; on first launch (no user yet) it asks for a name and calls `set_up_user(name)`. Every other call acts for that user, so no call takes a user id. Storage still records `user_id` on every row and the handlers only return the user's own items, so the database can hold more users later.
 
-## Service Methods (Task, Event, Recurrence, Statistics)
+Every call is about a typed **topic**, and the topic decides the result type:
 
-[Service](src/procday/service/service.py) is a facade that delegates each call to the module owning it: [tasks](src/procday/service/tasks.py), [events](src/procday/service/events.py), [reminders](src/procday/service/reminders.py), [records](src/procday/service/records.py), [summary](src/procday/service/summary.py), [series](src/procday/service/series.py), and [users](src/procday/service/users.py). Shared validation lives in [validation](src/procday/service/validation.py). Validation failures raise `ValueError`.
+* Item kinds from [kinds](src/procday/domain/kinds.py): `TASK`, `EVENT`, `REMINDER`, `RECORD` (`get(TASK, 5)` is a `Task`).
+* Report topics from [topics](src/procday/service/topics.py): `AGENDA`, `WEEKLY_SUMMARY`, `MONTHLY_OVERVIEW`, `TAGS`.
 
-### Identity (User 01)
+The console composition root is `src/procday/main.py`. The presentation package depends on `ServiceInterface` and does not import persistence or database modules. Normal mode uses a persistent SQLite file (`~/.procday/procday.db` by default); `--dev` uses isolated in-memory SQLite, a "Dev user" profile, and service-seeded sample data.
 
-* First-launch prompt and local env file storage belong to the presentation layer; the service only needs `create_user`.
+## How a call runs
 
-### Task (Task 01-04)
+1. `Service` asks `ServiceContext` for the user's id, opens one unit of work for the whole call, and passes the call to `RequestDirector` ([requests](src/procday/service/requests.py)).
+2. The director rejects any name the (topic, action) pair does not accept (and any action the topic does not support), then runs one `RequestBuilder.set_*` step per name. Each step normalizes and checks its own value: non-empty title and unit, finite `Decimal` value, status from the kind's list, list choices (`by`, `order`, `match`), `days` of at least 0, tags trimmed and lowercased (30 characters at most), record class defaulted.
+3. `RequestBuilder.build()` checks the required parts (an item id when the action targets one item, required values) and returns a frozen `Request`.
+4. `Service` hands the request to the topic's handler in [handlers](src/procday/service/handlers/):
+   * [ItemHandler](src/procday/service/handlers/base.py) subclasses per item kind: [TaskHandler](src/procday/service/handlers/tasks.py), [EventHandler](src/procday/service/handlers/events.py), [ReminderHandler](src/procday/service/handlers/reminders.py), [RecordHandler](src/procday/service/handlers/records.py). The base fixes the steps (load the user's item, apply, check item, store, after-update hook); subclasses fill in the hooks and their own listing. Handlers only enforce rules that span fields or need stored data, such as a reminder time needing a date or a record date that cannot be cleared.
+   * [ReportHandler](src/procday/service/handlers/base.py) subclasses ([reports](src/procday/service/handlers/reports.py)): `WeeklySummaryHandler`, and the `CompositeHandler`s `AgendaHandler` (a task list plus an event list) and `MonthlyOverviewHandler` (a record list, summed). A composite splits its request into child requests, runs them with the child item handlers, and combines the results.
+   * `TagHandler`: tag counts (report) and tag rename (update).
 
-* `create_task(user_id, title, *, description, target_date, target_time, ddl_date, ddl_time, tags, priority=4, recurrence) -> Task`: Reject empty title; status starts as todo. `recurrence` is an optional `RecurrenceRule`, stored as a recurrence and linked to the task.
-* `update_task(task_id, **fields) -> Task`: Partial update; reject empty title or unknown status. `completed_at` is set when status becomes completed and cleared otherwise.
-* `complete_task(task_id) -> Task` and `reopen_task(task_id) -> Task`: Change status to completed or todo.
-* `list_tasks_starting(user_id, days, *, by_priority=False) -> List[Task]`: Tasks starting today through the next n days, then undated tasks. Lower priority number sorts first.
-* `list_tasks_due_today(user_id) -> List[Task]`: Tasks whose deadline is today, sorted by priority.
+## Item operations
 
-### Event (Event 01-04)
+* `get(kind, item_id) -> T`
+* `list(kind, **filters) -> List[T]`
+* `create(kind, **fields) -> T`
+* `update(kind, item_id, **changes) -> T`: Partial; a field left out keeps its value, a field passed as `None` is cleared.
+* `delete(kind, item_id) -> T`
 
-* `create_event(user_id, title, *, description, begin_date, begin_time, end_date, end_time, tags, location, link, recurrence) -> Event`: Reject empty title; status starts as todo. `recurrence` is an optional `RecurrenceRule`, stored as a recurrence and linked to the event.
-* `update_event(event_id, **fields) -> Event`: Partial update; reject empty title or unknown status.
-* `set_event_status(event_id, status) -> Event`: Status is one of todo, in progress, completed, missed.
-* `list_events_today(user_id) -> List[Event]`: Events that start or span today, sorted by begin time.
+Accepted names (`*` = required on create):
 
-### Recurrence (Recurrence 01, Event 01)
+| Kind | Create / update fields | List filters |
+|---|---|---|
+| TASK | title\*, description, target_date, target_time, ddl_date, ddl_time, tags, priority (default 4), recurrence (create only), status (update only: todo, completed) | start, end or days (from today; default today only), by = begin or deadline, include_undated, order = date or priority |
+| EVENT | title\*, description, begin_date, begin_time, end_date, end_time, tags, location, link, recurrence (create only), status (update only: todo, in progress, completed, missed) | start, end (default today), match = starting or spanning |
+| REMINDER | title\*, description, begin_date, begin_time (needs a date), tags, status (update only: todo, completed) | include_finished, tag |
+| RECORD | title\*, value\* (finite `Decimal`), unit\*, description, record_date (default today), record_class (default `daily record`), tags | start\*, end\*, tag |
 
-* `create_recurrence(user_id, frequency, interval=1, end_date=None) -> Recurrence`: Frequency is daily, weekly, monthly, or yearly; interval must be at least 1.
-* `list_occurrences(user_id, start_date, end_date) -> List[Task | Event]`: Tasks and events dated within the range, inclusive, sorted by (date, id). Missing occurrences of recurring series in the range are created first (auto-create on query), so a query for the next month returns the stored schedule. Undated items are skipped. Reversed ranges raise `ValueError`.
-* Schedule rules live in [service recurrence](src/procday/service/recurrence.py), not the domain: `iter_dates(rule, anchor)`, `expand_dates(rule, anchor, start, end)`, and `next_date_after(rule, anchor, after)`. Counting starts at the anchor date by interval and honours `end_date` and `max_occurrences`. Monthly and yearly rules clamp to the last valid day of the month. Invalid rules (unknown frequency, interval below 1) raise `ValueError`.
-* Next occurrence: when a recurring task becomes completed, or a recurring event becomes completed or missed, the service creates the next occurrence after it, if the rule allows one.
-* Series edits: `update_task` and `update_event` apply shared fields to every item in the series. Shared task fields are title, description, priority, and tags. Shared event fields are title, description, tags, location, and link. Dates and status stay per item.
+Anything else, including `id`, `user_id`, `recurrence_id`, and `completed_at`, raises `InvalidInputError`. For tasks, `completed_at` follows the status: set when it becomes completed, cleared otherwise.
 
-### Statistics (Statistics 01)
+## Reports and tags (Statistics 01, Recorder 03-04)
 
-* `weekly_summary(user_id, reference_date) -> WeeklySummary`: Completed tasks finished this week and unfinished tasks with a target or deadline this week (Monday to Sunday).
-* `monthly_recorder_overview(user_id, year, month) -> RecorderOverview`: Record count, totals per unit, and per-tag totals per unit sorted by total value for one calendar month. Untagged records use an empty tag name. The caller passes last month explicitly for the "last month" default.
+`report(topic, **params) -> T`:
 
-### Reminder (Reminder 01-04)
+* `report(AGENDA, start=, end=) -> List[Task | Event]`: Tasks and events dated within the inclusive range, sorted by (date, id).
+* `report(WEEKLY_SUMMARY, reference_date=today) -> WeeklySummary`: Tasks completed this week, and unfinished tasks starting or due this week (Monday to Sunday).
+* `report(MONTHLY_OVERVIEW, year=, month=) -> RecorderOverview`: Record count, totals per unit, and per-tag totals per unit for one calendar month. Untagged records use an empty tag name.
+* `report(TAGS, kind=None) -> List[Tuple[str, int]]`: Tags with item counts, optionally for one kind, most used first.
 
-* `create_reminder(user_id, title, *, description=None, begin_date=None, begin_time=None, tags=None) -> Reminder`: Reject empty title; status starts as todo. Date and time are optional.
-* `update_reminder(reminder_id, **fields) -> Reminder`: Partial update of title, description, begin date and time, and tags; reject empty title. Status changes only through finish and reopen.
-* `finish_reminder(reminder_id) -> Reminder` and `reopen_reminder(reminder_id) -> Reminder`: Change status to completed or todo.
-* `delete_reminder(reminder_id) -> Reminder`: Remove a reminder and return it.
-* `list_reminders(user_id, *, include_finished=False, tag=None) -> List[Reminder]`: Unfinished reminders by default, with an optional tag filter.
+`rename_tag(old_name, new_name) -> int`: Rename a tag on every item of every kind (tags are shared across kinds); merges into `new_name` if it exists. Returns how many items carried the tag.
 
-### Recorder (Recorder 01-04)
+## Recurrence (Recurrence 01, Event 01)
 
-* `create_record(user_id, title, value, unit, *, description=None, record_date=None, record_class=None, tags=None) -> Recorder`: Reject empty title or unit and a value that is not a finite `Decimal`. `record_date` defaults to today and `record_class` to `daily record`. Tags are trimmed and lowercased.
-* `update_record(record_id, **fields) -> Recorder`: Partial update of title, value, unit, record date, description, and tags; reject the same invalid inputs as create.
-* `delete_record(record_id) -> Recorder`: Remove a record and return it.
-* `list_records(user_id, start_date, end_date, *, tag=None) -> List[Recorder]`: Records dated within the range, inclusive, sorted by (date, id), with an optional tag filter.
-* `list_tags(user_id) -> List[Tuple[str, int]]`: Tags used by the user's records with usage counts, sorted by count descending.
-* `rename_tag(user_id, old_name, new_name) -> int`: Rename the user's tag and return the number of records changed. Tags belong to a user, so `name` is unique per user. If the user already has `new_name`, relink the records to that tag and delete the old one. Records that already have the new tag keep only one copy.
+* A task or event created with `recurrence=RecurrenceRule(...)` stores the rule and links to it. Frequency is daily, weekly, monthly, or yearly; interval must be at least 1.
+* Listing tasks or events, and the agenda, first store the missing occurrences of the user's series in the window (they are real rows so they can be completed or edited). This is the one write step inside a read.
+* [Series](src/procday/service/handlers/series.py) does this work inside the caller's unit of work and is shared by the task and event handlers. The same module holds the rule date math (`rule_dates`, `dates_between`, `next_date_after`: counting starts at the anchor date; monthly and yearly steps clamp to the month's last day) and the series helpers (`anchor_of`, `is_finished`, `template_of`, `copy_on`).
+* Next occurrence: when a recurring task becomes completed, or a recurring event becomes completed or missed, the next occurrence after it is created if the rule allows one.
+* Series edits: updating shared fields applies them to every item in the series. Shared task fields are title, description, priority, and tags; shared event fields are title, description, tags, location, and link. Dates and status stay per item.
 
-## Open Design Gaps
+## User (User 01)
+
+* `user() -> Optional[User]`: The app's user, or `None` before first-launch setup.
+* `set_up_user(name, email=None, address=None) -> User`: Create the app's user; raises `ConflictError` if it exists. Any other call before setup raises `NotFoundError`.
 
 ## Open Design Gaps
 

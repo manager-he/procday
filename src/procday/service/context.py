@@ -1,24 +1,27 @@
-"""Shared service plumbing: unit-of-work access, the clock, and item kind checks."""
+"""Shared service plumbing: unit-of-work access, the clock, and the app's single user."""
 
 from datetime import date, datetime
-from typing import Iterable
+from typing import Callable, Optional
 
 from procday.domain.errors import NotFoundError
-from procday.persistence.factory import PersistenceFactory
-from procday.persistence.unit_of_work import UnitOfWork
+from procday.persistence.interface import UnitOfWork
 from procday.service.clock import Clock
 
 
 class ServiceContext:
-    """Opens units of work through the factory and reads the time through the injected clock."""
+    """Opens units of work through the injected factory, reads the time through the injected clock,
+    and knows which user every request belongs to.
 
-    def __init__(self, repo_factory: PersistenceFactory, from_db: bool = True, clock: Clock | None = None) -> None:
-        self.repo_factory = repo_factory
-        self.from_db = from_db
+    The app has one user; storage still keeps a user id on every row so it can hold more later.
+    """
+
+    def __init__(self, uow_factory: Callable[[], UnitOfWork], clock: Clock | None = None) -> None:
+        self._uow_factory = uow_factory
         self.clock = clock or Clock()
+        self._user_id: Optional[int] = None
 
     def unit_of_work(self) -> UnitOfWork:
-        return self.repo_factory.create_unit_of_work(from_db=self.from_db)
+        return self._uow_factory()
 
     def now(self) -> datetime:
         return self.clock.now()
@@ -26,13 +29,15 @@ class ServiceContext:
     def today(self) -> date:
         return self.clock.today()
 
+    def user_id(self) -> int:
+        """The id of the app's user; looked up once, then remembered."""
+        if self._user_id is None:
+            with self.unit_of_work() as uow:
+                user = uow.users.first()
+            if user is None:
+                raise NotFoundError("no user yet; set one up first")
+            self._user_id = user.id
+        return self._user_id
 
-def of_kind(items: Iterable, kinds) -> list:
-    return [item for item in items if isinstance(item, kinds)]
-
-
-def find_kind(item, kind, label: str):
-    """Return the item when it is of the expected kind; otherwise raise NotFoundError naming the label."""
-    if not isinstance(item, kind):
-        raise NotFoundError(f"{label} not found")
-    return item
+    def remember_user(self, user_id: int) -> None:
+        self._user_id = user_id

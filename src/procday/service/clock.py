@@ -11,11 +11,3 @@ class Clock:
 
     def today(self) -> date:
         return self.now().date()
-
-
-class FixedClock(Clock):
-    def __init__(self, moment: datetime) -> None:
-        self._moment = moment
-
-    def now(self) -> datetime:
-        return self._moment

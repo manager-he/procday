@@ -3,14 +3,15 @@ from datetime import date, datetime, time, timedelta
 import pytest
 
 from procday.domain.item import Task
-from procday.service.tasks import order_tasks, with_completion
+from procday.service.handlers.tasks import order_tasks, with_completion
+from procday.domain.kinds import TASK
 
 USER_ID = 1
 TODAY = date.today()
 
 
 def test_create_task_defaults(service):
-    task = service.create_task(USER_ID, "Write report")
+    task = service.create(TASK, title="Write report")
     assert task.priority == 4
     assert task.status == "todo"
     assert task.completed_at is None
@@ -18,56 +19,56 @@ def test_create_task_defaults(service):
 
 def test_create_task_rejects_empty_title(service):
     with pytest.raises(ValueError):
-        service.create_task(USER_ID, "   ")
+        service.create(TASK, title="   ")
 
 
 def test_complete_and_reopen_task(service):
-    task = service.create_task(USER_ID, "Pay bill")
-    done = service.complete_task(task.id)
+    task = service.create(TASK, title="Pay bill")
+    done = service.update(TASK, task.id, status="completed")
     assert done.status == "completed"
     assert done.completed_at is not None
 
-    reopened = service.reopen_task(task.id)
+    reopened = service.update(TASK, task.id, status="todo")
     assert reopened.status == "todo"
     assert reopened.completed_at is None
 
 
 def test_update_task_keeps_unchanged_fields(service):
-    task = service.create_task(USER_ID, "Original", description="keep me", priority=2)
-    updated = service.update_task(task.id, priority=1)
+    task = service.create(TASK, title="Original", description="keep me", priority=2)
+    updated = service.update(TASK, task.id, priority=1)
     assert updated.title == "Original"
     assert updated.description == "keep me"
     assert updated.priority == 1
 
 
 def test_update_task_rejects_empty_title_and_unknown_status(service):
-    task = service.create_task(USER_ID, "Original")
+    task = service.create(TASK, title="Original")
     with pytest.raises(ValueError):
-        service.update_task(task.id, title="")
+        service.update(TASK, task.id, title="")
     with pytest.raises(ValueError):
-        service.update_task(task.id, status="missed")
+        service.update(TASK, task.id, status="missed")
 
 
 def test_list_tasks_starting_puts_undated_last(service):
-    service.create_task(USER_ID, "later", target_date=TODAY + timedelta(days=2))
-    service.create_task(USER_ID, "soon", target_date=TODAY)
-    service.create_task(USER_ID, "undated")
-    service.create_task(USER_ID, "outside", target_date=TODAY + timedelta(days=10))
-    titles = [task.title for task in service.list_tasks_starting(USER_ID, days=3)]
+    service.create(TASK, title="later", target_date=TODAY + timedelta(days=2))
+    service.create(TASK, title="soon", target_date=TODAY)
+    service.create(TASK, title="undated")
+    service.create(TASK, title="outside", target_date=TODAY + timedelta(days=10))
+    titles = [task.title for task in service.list(TASK, days=3, include_undated=True)]
     assert titles == ["soon", "later", "undated"]
 
 
 def test_list_tasks_starting_sorts_by_priority(service):
-    service.create_task(USER_ID, "low", target_date=TODAY, priority=4)
-    service.create_task(USER_ID, "high", target_date=TODAY + timedelta(days=1), priority=1)
-    titles = [task.title for task in service.list_tasks_starting(USER_ID, days=3, by_priority=True)]
+    service.create(TASK, title="low", target_date=TODAY, priority=4)
+    service.create(TASK, title="high", target_date=TODAY + timedelta(days=1), priority=1)
+    titles = [task.title for task in service.list(TASK, days=3, include_undated=True, order="priority")]
     assert titles == ["high", "low"]
 
 
 def test_list_tasks_due_today(service):
-    due = service.create_task(USER_ID, "due", ddl_date=TODAY)
-    service.create_task(USER_ID, "not due", ddl_date=TODAY + timedelta(days=1))
-    assert [task.id for task in service.list_tasks_due_today(USER_ID)] == [due.id]
+    due = service.create(TASK, title="due", ddl_date=TODAY)
+    service.create(TASK, title="not due", ddl_date=TODAY + timedelta(days=1))
+    assert [task.id for task in service.list(TASK, by="deadline", order="priority")] == [due.id]
 
 
 def test_order_tasks_puts_dated_by_date_and_time_before_undated():

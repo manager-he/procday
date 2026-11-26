@@ -3,8 +3,10 @@ from datetime import date, datetime, timedelta
 import pytest
 
 from procday.domain.item import Event, Task
-from procday.domain.recurrence import RecurrenceRule
-from procday.service.series import anchor_of, copy_on, is_finished, occurrences_to_create, template_of
+from procday.domain.recurrence import Recurrence, RecurrenceRule
+from procday.service.handlers.series import anchor_of, copy_on, is_finished, occurrences_to_create, template_of
+from procday.domain.kinds import TASK, EVENT
+from procday.service.topics import AGENDA
 
 USER_ID = 1
 START = date(2026, 3, 2)
@@ -12,24 +14,23 @@ DAY = timedelta(days=1)
 WEEK = timedelta(days=7)
 
 
-def test_create_recurrence_validates_frequency(service):
+def test_create_task_validates_recurrence_rule(service):
     with pytest.raises(ValueError):
-        service.create_recurrence(USER_ID, "hourly")
-    recurrence = service.create_recurrence(USER_ID, "weekly", interval=2)
-    assert recurrence.frequency == "weekly"
-    assert recurrence.interval == 2
+        service.create(TASK, title="Bad", recurrence=RecurrenceRule("hourly"))
+    with pytest.raises(ValueError):
+        service.create(TASK, title="Bad", recurrence=RecurrenceRule("weekly", interval=0))
 
 
 def test_create_task_with_recurrence_rule_links_recurrence(service):
-    task = service.create_task(USER_ID, "Standup", target_date=START, recurrence=RecurrenceRule("daily"))
+    task = service.create(TASK, title="Standup", target_date=START, recurrence=RecurrenceRule("daily"))
     assert task.recurrence_id is not None
-    assert service.create_task(USER_ID, "Once").recurrence_id is None
+    assert service.create(TASK, title="Once").recurrence_id is None
 
 
 def test_list_occurrences_expands_recurring_task_and_event(service):
-    task = service.create_task(USER_ID, "Gym", target_date=START, recurrence=RecurrenceRule("weekly"))
-    event = service.create_event(USER_ID, "Review", begin_date=START + timedelta(days=1))
-    occurrences = service.list_occurrences(USER_ID, START, START + timedelta(days=7))
+    task = service.create(TASK, title="Gym", target_date=START, recurrence=RecurrenceRule("weekly"))
+    event = service.create(EVENT, title="Review", begin_date=START + timedelta(days=1))
+    occurrences = service.report(AGENDA, start=START, end=START + timedelta(days=7))
     assert [getattr(item, "target_date", None) or item.begin_date for item in occurrences] == [
         START,
         START + timedelta(days=1),
@@ -42,39 +43,36 @@ def test_list_occurrences_expands_recurring_task_and_event(service):
 
 
 def test_completing_recurring_task_creates_next_occurrence(service):
-    task = service.create_task(USER_ID, "Gym", target_date=START, recurrence=RecurrenceRule("weekly"))
-    service.complete_task(task.id)
-    items = service.list_occurrences(USER_ID, START, START + timedelta(days=7))
+    task = service.create(TASK, title="Gym", target_date=START, recurrence=RecurrenceRule("weekly"))
+    service.update(TASK, task.id, status="completed")
+    items = service.report(AGENDA, start=START, end=START + timedelta(days=7))
     assert [item.target_date for item in items] == [START, START + timedelta(days=7)]
     assert [item.status for item in items] == ["completed", "todo"]
 
 
 def test_shared_fields_update_whole_series(service):
-    task = service.create_task(USER_ID, "Gym", target_date=START, recurrence=RecurrenceRule("weekly"))
-    service.list_occurrences(USER_ID, START, START + timedelta(days=7))
-    service.update_task(task.id, title="Yoga")
-    titles = [item.title for item in service.list_occurrences(USER_ID, START, START + timedelta(days=7))]
+    task = service.create(TASK, title="Gym", target_date=START, recurrence=RecurrenceRule("weekly"))
+    service.report(AGENDA, start=START, end=START + timedelta(days=7))
+    service.update(TASK, task.id, title="Yoga")
+    titles = [item.title for item in service.report(AGENDA, start=START, end=START + timedelta(days=7))]
     assert titles == ["Yoga", "Yoga"]
 
 
 def test_finished_event_creates_next_within_max_occurrences(service):
-    event = service.create_event(
-        USER_ID, "Standup", begin_date=START, recurrence=RecurrenceRule("daily", max_occurrences=2)
-    )
-    service.set_event_status(event.id, "missed")
-    items = service.list_occurrences(USER_ID, START, START + timedelta(days=5))
+    event = service.create(EVENT, title="Standup", begin_date=START, recurrence=RecurrenceRule("daily", max_occurrences=2))
+    service.update(EVENT, event.id, status="missed")
+    items = service.report(AGENDA, start=START, end=START + timedelta(days=5))
     assert [item.begin_date for item in items] == [START, START + timedelta(days=1)]
 
 
-def test_list_occurrences_skips_undated_and_out_of_window_items(service):
-    service.create_task(USER_ID, "undated", recurrence=RecurrenceRule("daily"))
-    service.create_task(USER_ID, "later", target_date=date(2030, 1, 1))
-    assert service.list_occurrences(USER_ID, date(2026, 1, 1), date(2026, 1, 31)) == []
+def test_list_occurrences_skips_out_of_window_items(service):
+    service.create(TASK, title="later", target_date=date(2030, 1, 1))
+    assert service.report(AGENDA, start=date(2026, 1, 1), end=date(2026, 1, 31)) == []
 
 
 def test_list_occurrences_rejects_reversed_range(service):
     with pytest.raises(ValueError):
-        service.list_occurrences(USER_ID, date(2026, 2, 1), date(2026, 1, 1))
+        service.report(AGENDA, start=date(2026, 2, 1), end=date(2026, 1, 1))
 
 
 def test_anchor_is_target_date_for_tasks_and_begin_date_for_events():
@@ -118,13 +116,13 @@ def test_occurrences_to_create_skips_dates_the_series_already_has():
         Task(title="s", id=1, target_date=START, recurrence_id=5),
         Task(title="s", id=2, target_date=START + DAY, recurrence_id=5),
     ]
-    created = occurrences_to_create(series, RecurrenceRule("daily"), START, START + 2 * DAY)
+    created = occurrences_to_create(series, Recurrence(USER_ID, RecurrenceRule("daily")), START, START + 2 * DAY)
     assert [item.target_date for item in created] == [START + 2 * DAY]
 
 
 def test_occurrences_to_create_without_dated_template_is_empty():
     series = [Task(title="undated", id=1, recurrence_id=5)]
-    assert occurrences_to_create(series, RecurrenceRule("daily"), START, START + DAY) == []
+    assert occurrences_to_create(series, Recurrence(USER_ID, RecurrenceRule("daily")), START, START + DAY) == []
 
 
 def test_is_finished_for_tasks_and_events():

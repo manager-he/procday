@@ -1,7 +1,8 @@
-"""User use cases: create users and look up their display names."""
+"""The app's single user: looked up on start, created on first launch."""
 
-from typing import List, Optional
+from typing import Optional
 
+from procday.domain.errors import ConflictError
 from procday.domain.user import User
 from procday.logging.logging import get_logger
 from procday.service.context import ServiceContext
@@ -13,15 +14,20 @@ class UserService:
     def __init__(self, ctx: ServiceContext) -> None:
         self._ctx = ctx
 
-    def create_user(
-        self, name: str, uid: int = -1, email: Optional[str] = None, address: Optional[str] = None
-    ) -> User:
-        logger.info(f"Service: creating user {name} with uid {uid}")
+    def current(self) -> Optional[User]:
+        """The app's user, or None before first-launch setup."""
         with self._ctx.unit_of_work() as uow:
-            return uow.users.create(User(id=uid, name=name, email=email, address=address))
+            user = uow.users.first()
+        if user is not None:
+            self._ctx.remember_user(user.id)
+        return user
 
-    def get_user_names(self, user_ids: List[int]) -> List[str]:
-        logger.info(f"Service: getting user names for {user_ids}")
+    def set_up(self, name: str, email: Optional[str] = None, address: Optional[str] = None) -> User:
+        """Create the app's user; the storage assigns the id. Raises ConflictError if one exists."""
         with self._ctx.unit_of_work() as uow:
-            users = [uow.users.get(user_id) for user_id in user_ids]
-        return [f"{user.id}-{user.name}" for user in users if user is not None]
+            if uow.users.first() is not None:
+                raise ConflictError("the user is already set up")
+            user = uow.users.create(User(id=None, name=name, email=email, address=address))
+        logger.info(f"Service: set up user {user.id}")
+        self._ctx.remember_user(user.id)
+        return user

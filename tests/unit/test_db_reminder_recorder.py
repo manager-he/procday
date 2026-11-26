@@ -4,8 +4,10 @@ from decimal import Decimal
 import pytest
 
 from procday.domain.item import Recorder, Reminder
+from procday.domain.kinds import RECORD, REMINDER
 from procday.domain.user import User
 from procday.persistence.factory import PersistenceFactory
+from procday.persistence.interface import ItemQuery
 
 
 @pytest.fixture
@@ -17,7 +19,7 @@ def factory():
 
 def make_user(factory, name):
     with factory.create_unit_of_work() as uow:
-        return uow.users.create(User(0, name))
+        return uow.users.create(User(None, name))
 
 
 def test_reminder_round_trip_and_status_update(factory):
@@ -47,17 +49,16 @@ def test_recorder_round_trip_keeps_decimal_and_default_class(factory):
         assert created.tags == ["food"]
 
 
-def test_list_by_type_separates_reminders_and_recorders(factory):
+def test_find_separates_reminders_and_recorders(factory):
     user = make_user(factory, "gene")
     with factory.create_unit_of_work() as uow:
         uow.items.create(Reminder(title="Call mom", user_id=user.id))
         uow.items.create(Recorder(title="Bus", value=Decimal("5"), unit="USD", user_id=user.id))
 
-        reminders = uow.items.list_by_type(user.id, "reminder")
-        recorders = uow.items.list_by_type(user.id, "recorder")
+        reminders = uow.items.find(ItemQuery(REMINDER, user.id))
+        recorders = uow.items.find(ItemQuery(RECORD, user.id))
         assert [type(item) for item in reminders] == [Reminder]
         assert [type(item) for item in recorders] == [Recorder]
-        assert len(uow.items.list_by_user(user.id)) == 2
 
 
 def test_same_tag_name_is_allowed_for_different_users(factory):

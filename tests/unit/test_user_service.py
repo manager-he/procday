@@ -1,17 +1,9 @@
-import pytest
-
+from procday.persistence.factory import PersistenceFactory
 from procday.service.service import Service
 
-@pytest.fixture
-def service():
-    from procday.persistence.factory import PersistenceFactory
-    repo_factory = PersistenceFactory()
-    service = Service(repo_factory, from_db=False)
-    return service
 
-
-def test_create_user(service):
-    name = "name1"
-    uid = 888
-    user = service.create_user(name, uid)
-    assert user.name == name
+def test_set_up_user_in_memory():
+    service = Service(PersistenceFactory(), from_db=False)
+    user = service.set_up_user("name1")
+    assert user.name == "name1"
+    assert service.user().id == user.id

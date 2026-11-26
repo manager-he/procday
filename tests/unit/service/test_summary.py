@@ -2,7 +2,9 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from procday.domain.item import Recorder, Task
-from procday.service.summary import build_recorder_overview, build_weekly_summary
+from procday.service.handlers.reports import build_recorder_overview, build_weekly_summary
+from procday.domain.kinds import TASK, RECORD
+from procday.service.topics import WEEKLY_SUMMARY, MONTHLY_OVERVIEW
 
 USER_ID = 1
 TODAY = date.today()
@@ -10,12 +12,12 @@ TODAY = date.today()
 
 def test_weekly_summary_lists_completed_and_unfinished_tasks(service):
     week_start = TODAY - timedelta(days=TODAY.weekday())
-    done = service.create_task(USER_ID, "done")
-    service.complete_task(done.id)
-    open_task = service.create_task(USER_ID, "open", target_date=week_start + timedelta(days=2))
-    service.create_task(USER_ID, "next week", target_date=week_start + timedelta(days=8))
+    done = service.create(TASK, title="done")
+    service.update(TASK, done.id, status="completed")
+    open_task = service.create(TASK, title="open", target_date=week_start + timedelta(days=2))
+    service.create(TASK, title="next week", target_date=week_start + timedelta(days=8))
 
-    summary = service.weekly_summary(USER_ID, TODAY)
+    summary = service.report(WEEKLY_SUMMARY, reference_date=TODAY)
     assert [task.id for task in summary.completed_tasks] == [done.id]
     assert [task.id for task in summary.unfinished_tasks] == [open_task.id]
     assert summary.completed_count == 1
@@ -23,13 +25,13 @@ def test_weekly_summary_lists_completed_and_unfinished_tasks(service):
 
 
 def test_monthly_overview_totals_by_unit_and_tag(service):
-    service.create_record(USER_ID, "Lunch", Decimal("12.50"), "USD", record_date=date(2026, 10, 15), tags=["food"])
-    service.create_record(USER_ID, "Groceries", Decimal("6.00"), "USD", record_date=date(2026, 10, 20), tags=["food"])
-    service.create_record(USER_ID, "Bus", Decimal("5.00"), "USD", record_date=date(2026, 10, 3), tags=["transport"])
-    service.create_record(USER_ID, "Coffee", Decimal("3.00"), "EUR", record_date=date(2026, 10, 4), tags=["food"])
-    service.create_record(USER_ID, "Dinner", Decimal("30.00"), "USD", record_date=date(2026, 11, 2), tags=["food"])
+    service.create(RECORD, title="Lunch", value=Decimal("12.50"), unit="USD", record_date=date(2026, 10, 15), tags=["food"])
+    service.create(RECORD, title="Groceries", value=Decimal("6.00"), unit="USD", record_date=date(2026, 10, 20), tags=["food"])
+    service.create(RECORD, title="Bus", value=Decimal("5.00"), unit="USD", record_date=date(2026, 10, 3), tags=["transport"])
+    service.create(RECORD, title="Coffee", value=Decimal("3.00"), unit="EUR", record_date=date(2026, 10, 4), tags=["food"])
+    service.create(RECORD, title="Dinner", value=Decimal("30.00"), unit="USD", record_date=date(2026, 11, 2), tags=["food"])
 
-    overview = service.monthly_recorder_overview(USER_ID, 2026, 10)
+    overview = service.report(MONTHLY_OVERVIEW, year=2026, month=10)
     assert overview.month_start == date(2026, 10, 1)
     assert overview.record_count == 4
     assert overview.totals_by_unit == {"USD": Decimal("23.50"), "EUR": Decimal("3.00")}

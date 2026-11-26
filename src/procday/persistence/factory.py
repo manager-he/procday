@@ -1,7 +1,8 @@
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect, text
 
-from .unit_of_work import DBUnitOfWork, InMemoryUnitOfWork, UnitOfWork
+from .interface import UnitOfWork
+from .unit_of_work import DBUnitOfWork, InMemoryUnitOfWork
 from procday.domain.user import User
 from procday.logging.logging import get_logger
 
@@ -19,9 +20,16 @@ class PersistenceFactory:
         from procday.database.dbmodel import Base
         if clean_mode:
             Base.metadata.drop_all(self.engine)
-            Base.metadata.create_all(self.engine)
-        if url == "sqlite://":
-            Base.metadata.create_all(self.engine)
+        Base.metadata.create_all(self.engine)
+        self._upgrade_schema()
+
+    def _upgrade_schema(self) -> None:
+        """Add columns introduced after a database was first created; create_all never alters tables."""
+        columns = {column["name"] for column in inspect(self.engine).get_columns("recurrence")}
+        if "anchor_date" not in columns:
+            logger.info("Persistence Factory adding recurrence.anchor_date")
+            with self.engine.begin() as connection:
+                connection.execute(text("ALTER TABLE recurrence ADD COLUMN anchor_date DATE"))
 
     def create_unit_of_work(self, from_db=True) -> UnitOfWork:
         if from_db:

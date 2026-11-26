@@ -42,6 +42,7 @@ class Recurrence(Base):
     interval: Mapped[int] = mapped_column(default=1, nullable=False)
     end_date: Mapped[Optional[date]]
     max_occurrences: Mapped[Optional[int]]
+    anchor_date: Mapped[Optional[date]]
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now()
@@ -79,7 +80,7 @@ class Item(Base):
     end_date: Mapped[Optional[date]]
     end_time: Mapped[Optional[time]]
     status: Mapped[str] = mapped_column(
-        Enum("todo", "missed", "in progress", "completed", name="item_status", validate_strings=True),
+        Enum("todo", "missed", "in progress", "completed", "cancelled", name="item_status", validate_strings=True),
         default="todo"
     )
     recurrence_id: Mapped[Optional[int]] = mapped_column(ForeignKey("recurrence.id"))

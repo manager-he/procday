@@ -13,22 +13,30 @@ setup_applevel_logger(file_name=logging_path)
 
 
 @pytest.fixture
-def service():
-    """Service backed by an in-memory SQLite database."""
+def factory():
+    """Persistence factory backed by an in-memory SQLite database."""
     factory = PersistenceFactory()
     factory.config_db("sqlite://")
-    return Service(factory, from_db=True)
+    return factory
 
 
 @pytest.fixture
-def sql_statements(service):
+def service(factory):
+    """Service backed by the in-memory SQLite factory, with its user set up (id 1)."""
+    service = Service(factory, from_db=True)
+    service.set_up_user("Tester")
+    return service
+
+
+@pytest.fixture
+def sql_statements(factory):
     """List that collects every SQL statement executed by the service's engine."""
     statements = []
 
     def record(conn, cursor, statement, parameters, context, executemany):
         statements.append(statement)
 
-    engine = service.repo_factory.engine
+    engine = factory.engine
     event.listen(engine, "before_cursor_execute", record)
     yield statements
     event.remove(engine, "before_cursor_execute", record)

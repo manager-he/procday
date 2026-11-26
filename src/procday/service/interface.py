@@ -1,181 +1,95 @@
-from abc import ABC, abstractmethod
-from datetime import date, time
-from decimal import Decimal
-from typing import List, Optional, Tuple
+"""The service API the presentation layer uses.
 
-from procday.domain.item import Event, Recorder, Reminder, Task
-from procday.domain.recurrence import Recurrence, RecurrenceRule
-from procday.domain.summary import RecorderOverview, WeeklySummary
+The app has one user. Call `user()` on start and `set_up_user(name)` on first launch; every other call
+acts for that user, so none of them takes a user id (storage still records it on every row).
+
+Every call is about a typed topic, and the topic decides the result type:
+    item kinds   TASK, EVENT, REMINDER, RECORD          (procday.domain.kinds)
+    reports      AGENDA, WEEKLY_SUMMARY, MONTHLY_OVERVIEW, TAGS   (procday.service.topics)
+
+Fields, filters, and parameters are keyword arguments; each (topic, action) accepts its own names
+(see procday.service.requests.SPECS) and anything else raises InvalidInputError.
+
+Item fields (create / update; * = required on create):
+    TASK      title*, description, target_date, target_time, ddl_date, ddl_time, tags, priority,
+              recurrence (create only), status (update only: todo | completed)
+    EVENT     title*, description, begin_date, begin_time, end_date, end_time, tags, location, link,
+              recurrence (create only), status (update only: todo | in progress | completed | missed)
+    REMINDER  title*, description, begin_date, begin_time, tags, status (update only: todo | completed)
+    RECORD    title*, value*, unit*, description, record_date (defaults to today), record_class, tags
+On update, a field left out keeps its value and a field passed as None is cleared.
+
+Item list filters:
+    TASK      start, end | days (from today; default today only), by = begin | deadline,
+              include_undated, order = date | priority
+    EVENT     start, end (default today), match = starting | spanning
+    REMINDER  include_finished, tag
+    RECORD    start*, end*, tag
+
+Report parameters:
+    AGENDA            start*, end*
+    WEEKLY_SUMMARY    reference_date (default today)
+    MONTHLY_OVERVIEW  year*, month*
+    TAGS              kind (an item kind; default all kinds)
+
+Listing tasks or events, and the agenda, first store any recurring occurrences the window calls for.
+Their date window is at most 366 days (days at most 365). Deleting an occurrence of a recurring task
+or event marks it cancelled instead, so the series does not recreate it; cancelled items are hidden
+from get, list, update, and reports. Moving a recurring occurrence to another date returns a new
+item (new id) in the series and cancels the original, so its date is not recreated. A recurring item needs its date (target_date / begin_date),
+which becomes the series anchor.
+"""
+
+from abc import ABC, abstractmethod
+from typing import Any, List, Optional
+
+from procday.domain.kinds import ItemKind
 from procday.domain.user import User
-from procday.service.validation import DEFAULT_PRIORITY
+from procday.service.topics import ReportKind
 
 
 class ServiceInterface(ABC):
+    # The user.
     @abstractmethod
-    def create_user(self, name: str, uid: int = -1, email: Optional[str] = None, address: Optional[str] = None) -> User:
+    def user(self) -> Optional[User]:
+        """The app's user, or None before first-launch setup."""
         raise NotImplementedError
 
     @abstractmethod
-    def get_user_names(self, user_ids: List[int]) -> List[str]:
+    def set_up_user(self, name: str, email: Optional[str] = None, address: Optional[str] = None) -> User:
+        """Create the app's user on first launch; raises ConflictError if it already exists."""
+        raise NotImplementedError
+
+    # Items.
+    @abstractmethod
+    def get[T](self, kind: ItemKind[T], item_id: int, /) -> T:
+        """The item of this kind with this id; raises NotFoundError otherwise."""
         raise NotImplementedError
 
     @abstractmethod
-    def create_task(
-        self,
-        user_id: int,
-        title: str,
-        *,
-        description: str = "",
-        target_date: Optional[date] = None,
-        target_time: Optional[time] = None,
-        ddl_date: Optional[date] = None,
-        ddl_time: Optional[time] = None,
-        tags: Optional[List[str]] = None,
-        priority: int = DEFAULT_PRIORITY,
-        recurrence: Optional[RecurrenceRule] = None,
-    ) -> Task:
+    def list[T](self, kind: ItemKind[T], /, **filters: Any) -> List[T]:
         raise NotImplementedError
 
     @abstractmethod
-    def update_task(self, task_id: int, **fields) -> Task:
+    def create[T](self, kind: ItemKind[T], /, **fields: Any) -> T:
         raise NotImplementedError
 
     @abstractmethod
-    def complete_task(self, task_id: int) -> Task:
+    def update[T](self, kind: ItemKind[T], item_id: int, /, **changes: Any) -> T:
+        """Partial update. Completing a recurring task or finishing an event creates its next occurrence;
+        shared fields (title, description, tags, and priority or location/link) apply to the whole series."""
         raise NotImplementedError
 
     @abstractmethod
-    def reopen_task(self, task_id: int) -> Task:
+    def delete[T](self, kind: ItemKind[T], item_id: int, /) -> T:
+        raise NotImplementedError
+
+    # Reports and tags.
+    @abstractmethod
+    def report[T](self, topic: ReportKind[T], /, **params: Any) -> T:
         raise NotImplementedError
 
     @abstractmethod
-    def list_tasks_starting(self, user_id: int, days: int, *, by_priority: bool = False) -> List[Task]:
-        raise NotImplementedError
-
-    @abstractmethod
-    def list_tasks_due_today(self, user_id: int) -> List[Task]:
-        raise NotImplementedError
-
-    @abstractmethod
-    def create_event(
-        self,
-        user_id: int,
-        title: str,
-        *,
-        description: str = "",
-        begin_date: Optional[date] = None,
-        begin_time: Optional[time] = None,
-        end_date: Optional[date] = None,
-        end_time: Optional[time] = None,
-        tags: Optional[List[str]] = None,
-        location: Optional[str] = None,
-        link: Optional[str] = None,
-        recurrence: Optional[RecurrenceRule] = None,
-    ) -> Event:
-        raise NotImplementedError
-
-    @abstractmethod
-    def update_event(self, event_id: int, **fields) -> Event:
-        raise NotImplementedError
-
-    @abstractmethod
-    def set_event_status(self, event_id: int, status: str) -> Event:
-        raise NotImplementedError
-
-    @abstractmethod
-    def list_events_today(self, user_id: int) -> List[Event]:
-        raise NotImplementedError
-
-    @abstractmethod
-    def create_recurrence(
-        self,
-        user_id: int,
-        frequency: str,
-        interval: int = 1,
-        end_date: Optional[date] = None,
-    ) -> Recurrence:
-        raise NotImplementedError
-
-    @abstractmethod
-    def list_occurrences(self, user_id: int, start_date: date, end_date: date) -> List[Task | Event]:
-        raise NotImplementedError
-
-    @abstractmethod
-    def weekly_summary(self, user_id: int, reference_date: date) -> WeeklySummary:
-        raise NotImplementedError
-
-    @abstractmethod
-    def create_reminder(
-        self,
-        user_id: int,
-        title: str,
-        *,
-        description: str = "",
-        begin_date: Optional[date] = None,
-        begin_time: Optional[time] = None,
-        tags: Optional[List[str]] = None,
-    ) -> Reminder:
-        raise NotImplementedError
-
-    @abstractmethod
-    def update_reminder(self, reminder_id: int, **fields) -> Reminder:
-        raise NotImplementedError
-
-    @abstractmethod
-    def finish_reminder(self, reminder_id: int) -> Reminder:
-        raise NotImplementedError
-
-    @abstractmethod
-    def reopen_reminder(self, reminder_id: int) -> Reminder:
-        raise NotImplementedError
-
-    @abstractmethod
-    def delete_reminder(self, reminder_id: int) -> Reminder:
-        raise NotImplementedError
-
-    @abstractmethod
-    def list_reminders(
-        self, user_id: int, *, include_finished: bool = False, tag: Optional[str] = None
-    ) -> List[Reminder]:
-        raise NotImplementedError
-
-    @abstractmethod
-    def create_record(
-        self,
-        user_id: int,
-        title: str,
-        value: Decimal,
-        unit: str,
-        *,
-        description: str = "",
-        record_date: Optional[date] = None,
-        record_class: Optional[str] = None,
-        tags: Optional[List[str]] = None,
-    ) -> Recorder:
-        raise NotImplementedError
-
-    @abstractmethod
-    def update_record(self, record_id: int, **fields) -> Recorder:
-        raise NotImplementedError
-
-    @abstractmethod
-    def delete_record(self, record_id: int) -> Recorder:
-        raise NotImplementedError
-
-    @abstractmethod
-    def list_records(
-        self, user_id: int, start_date: date, end_date: date, *, tag: Optional[str] = None
-    ) -> List[Recorder]:
-        raise NotImplementedError
-
-    @abstractmethod
-    def list_tags(self, user_id: int) -> List[Tuple[str, int]]:
-        raise NotImplementedError
-
-    @abstractmethod
-    def rename_tag(self, user_id: int, old_name: str, new_name: str) -> int:
-        raise NotImplementedError
-
-    @abstractmethod
-    def monthly_recorder_overview(self, user_id: int, year: int, month: int) -> RecorderOverview:
+    def rename_tag(self, old_name: str, new_name: str) -> int:
+        """Rename a tag on every item of every kind; returns how many items carried it."""
         raise NotImplementedError
