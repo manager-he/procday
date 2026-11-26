@@ -77,10 +77,10 @@ _item_routes(RECORD, "records", RecordCreate, RecordUpdate, RecordOut)
 @router.get("/tasks", tags=["tasks"], operation_id="list_tasks")
 def list_tasks(service: ServiceDep, start: Optional[date] = None, end: Optional[date] = None,
                days: Optional[int] = None, by: Optional[Literal[*TASK_LIST_BY]] = None,
-               include_undated: Optional[bool] = None, status: Optional[TaskStatus] = None,
-               order: Optional[Literal[*TASK_ORDERS]] = None) -> List[TaskOut]:
-    filters = _given(start=start, end=end, days=days, by=by, include_undated=include_undated, status=status,
-                     order=order)
+               include_undated: Optional[bool] = None, include_past_unfinished: Optional[bool] = None,
+               status: Optional[TaskStatus] = None, order: Optional[Literal[*TASK_ORDERS]] = None) -> List[TaskOut]:
+    filters = _given(start=start, end=end, days=days, by=by, include_undated=include_undated,
+                     include_past_unfinished=include_past_unfinished, status=status, order=order)
     return [TaskOut.model_validate(task) for task in service.list(TASK, **filters)]
 
 

@@ -107,10 +107,10 @@ Accepted names (`*` = required on create):
 
 | Kind | Create / update fields | List filters |
 |---|---|---|
-| TASK | title\*, description, target_date, target_time, ddl_date, ddl_time, tags, priority (default 4), recurrence (create only), status (update only: todo, completed) | start, end or days (from today; default today only), by = begin or deadline, include_undated, order = date or priority |
+| TASK | title\*, description, target_date, target_time, ddl_date, ddl_time, tags, priority (default 4), recurrence (create only), status (update only: todo, completed) | start, end or days (from today; default today and the next 60 days), by = begin or deadline, include_undated, include_past_unfinished, status = todo or completed, order = date, priority, or completion |
 | EVENT | title\*, description, begin_date, begin_time, end_date, end_time, tags, location, link, recurrence (create only), status (update only: todo, in progress, completed, missed) | start, end (default today), match = starting or spanning |
 | REMINDER | title\*, description, begin_date, begin_time (needs a date), tags, status (update only: todo, completed) | include_finished, tag |
-| RECORD | title\*, value\* (finite `Decimal`), unit\*, description, record_date (default today), record_class (default `daily record`), tags | start\*, end\*, tag |
+| RECORD | title\*, value\* (finite `Decimal`), unit\*, description, record_date (default today), record_class (default `daily record`), tags | start\*, end\*, tag, order = date or newest |
 
 Anything else, including `id`, `user_id`, `recurrence_id`, and `completed_at`, raises `InvalidInputError`. For tasks, `completed_at` follows the status: set when it becomes completed, cleared otherwise.
 

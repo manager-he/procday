@@ -1172,6 +1172,7 @@
                 "type": "null"
               }
             ],
+            "default": 4,
             "description": "1 is highest. Defaults to 4.",
             "title": "Priority"
           },
@@ -2906,6 +2907,22 @@
                 }
               ],
               "title": "Include Undated"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_past_unfinished",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Include Past Unfinished"
             }
           },
           {

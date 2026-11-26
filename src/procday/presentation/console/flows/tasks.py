@@ -38,7 +38,7 @@ def _upcoming(ctx):
 
 
 def _due(ctx):
-    _show(ctx, render_tasks(ctx.service.list(TASK, by="deadline", order="priority")))
+    _show(ctx, render_tasks(ctx.service.list(TASK, days=0, by="deadline", order="priority")))
 
 
 def _add(ctx):

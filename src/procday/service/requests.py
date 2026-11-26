@@ -78,7 +78,7 @@ SPECS: dict[tuple[str, Action], RequestSpec] = {
         TASK,
         _spec(f"{_TASK_FIELDS} recurrence", "title"),
         f"title status {_TASK_FIELDS}",
-        _spec("start end days by include_undated order status"),
+        _spec("start end days by include_undated include_past_unfinished order status"),
     ),
     **_item_specs(
         EVENT,
@@ -306,6 +306,9 @@ class RequestBuilder[T]:
 
     def set_include_undated(self, include: bool) -> "RequestBuilder[T]":
         return self._put("include_undated", _flag("include_undated", include))
+
+    def set_include_past_unfinished(self, include: bool) -> "RequestBuilder[T]":
+        return self._put("include_past_unfinished", _flag("include_past_unfinished", include))
 
     def set_order(self, order: str) -> "RequestBuilder[T]":
         return self._put("order", _choice("order", order, _ORDERS.get(self._topic.name, ())))

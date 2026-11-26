@@ -20,8 +20,9 @@ Item fields (create / update; * = required on create):
 On update, a field left out keeps its value and a field passed as None is cleared.
 
 Item list filters, and the order lists come in:
-    TASK      start, end | days (from today; default today only), by = begin | deadline,
-              include_undated, status = todo | completed,
+    TASK      start, end | days (from today; default today and the next 60 days), by = begin | deadline,
+              include_undated, include_past_unfinished (unfinished tasks dated before the window),
+              status = todo | completed,
               order = date (default; undated last) | priority | completion (latest completed first)
     EVENT     start, end (default today), match = starting | spanning; by date and time
     REMINDER  include_finished, tag; open first, then by date and time, undated last

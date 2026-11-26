@@ -68,7 +68,7 @@ def test_list_tasks_starting_sorts_by_priority(service):
 def test_list_tasks_due_today(service):
     due = service.create(TASK, title="due", ddl_date=TODAY)
     service.create(TASK, title="not due", ddl_date=TODAY + timedelta(days=1))
-    assert [task.id for task in service.list(TASK, by="deadline", order="priority")] == [due.id]
+    assert [task.id for task in service.list(TASK, days=0, by="deadline", order="priority")] == [due.id]
 
 
 def test_order_tasks_puts_dated_by_date_and_time_before_undated():

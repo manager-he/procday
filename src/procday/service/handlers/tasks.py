@@ -5,7 +5,7 @@ from datetime import date, datetime, time, timedelta
 from typing import Any, List, Mapping
 
 from procday.domain.errors import InvalidInputError
-from procday.domain.item import Task
+from procday.domain.item import UNFINISHED_STATUSES, Task
 from procday.domain.kinds import TASK
 from procday.persistence.interface import ItemQuery, UnitOfWork
 from procday.service.clock import Clock
@@ -44,18 +44,25 @@ def order_tasks(tasks: List[Task], by_priority: bool, *, deadline: bool = False)
     return dated + undated
 
 
+# With no window given, a task list covers today and this many days after it.
+DEFAULT_WINDOW_DAYS = 60
+
+
 def list_window(filters: Mapping[str, Any], today: date) -> tuple[date, date]:
-    """The list window: `days` counts forward from today; otherwise start/end, defaulting to today."""
+    """The list window: `days` counts forward from today; start/end as given (a missing one is today);
+    with neither, today and the next DEFAULT_WINDOW_DAYS days."""
     if "days" in filters:
         if "start" in filters or "end" in filters:
             raise InvalidInputError("give either days or start and end, not both")
         return today, today + timedelta(days=filters["days"])
-    return filters.get("start", today), filters.get("end", today)
+    if "start" in filters or "end" in filters:
+        return filters.get("start", today), filters.get("end", today)
+    return today, today + timedelta(days=DEFAULT_WINDOW_DAYS)
 
 
 class TaskHandler(ItemHandler[Task]):
-    """List filters: start/end or days (from today, default today only), by="begin"|"deadline",
-    include_undated, status="todo"|"completed", order="date"|"priority"|"completion" (latest completed first). Recurring occurrences in the window are created first.
+    """List filters: start/end or days (from today; default today and the next 60 days), by="begin"|"deadline",
+    include_undated, include_past_unfinished (unfinished tasks dated before the window), status="todo"|"completed", order="date"|"priority"|"completion" (latest completed first). Recurring occurrences in the window are created first.
     """
 
     topic = TASK
@@ -99,6 +106,10 @@ class TaskHandler(ItemHandler[Task]):
         tasks = uow.items.find(ItemQuery(TASK, request.user_id, start=start, end=end, on=on, statuses=statuses))
         if filters.get("include_undated", False):
             tasks += uow.items.find(ItemQuery(TASK, request.user_id, on=on, dated=False, statuses=statuses))
+        past = tuple(s for s in UNFINISHED_STATUSES if statuses is None or s in statuses)
+        if filters.get("include_past_unfinished", False) and past:
+            before = ItemQuery(TASK, request.user_id, start=date.min, end=start - timedelta(days=1), on=on, statuses=past)
+            tasks += uow.items.find(before)
         if filters.get("order") == "completion":
             return sorted(tasks, key=lambda task: task.completed_at or datetime.min, reverse=True)
         return order_tasks(tasks, filters.get("order") == "priority", deadline=deadline)

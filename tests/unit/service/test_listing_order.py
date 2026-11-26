@@ -80,3 +80,20 @@ def test_weekly_completion_rate():
     assert WeeklySummary(TODAY, TODAY).completion_rate == 0.0
     summary = WeeklySummary(TODAY, TODAY, completed_tasks=[object()], unfinished_tasks=[object(), object(), object()])
     assert summary.completion_rate == 0.25
+
+
+def test_task_list_defaults_to_today_and_the_next_60_days(service):
+    for offset in (-1, 0, 60, 61):
+        service.create(TASK, title=f"d{offset}", target_date=TODAY + timedelta(days=offset))
+    assert [t.title for t in service.list(TASK)] == ["d0", "d60"]
+    assert [t.title for t in service.list(TASK, days=0)] == ["d0"]
+
+
+def test_past_unfinished_tasks_can_be_included(service):
+    late = service.create(TASK, title="Late", target_date=TODAY - timedelta(days=30))
+    done = service.create(TASK, title="Done", target_date=TODAY - timedelta(days=2))
+    service.update(TASK, done.id, status="completed")
+    service.create(TASK, title="Now", target_date=TODAY)
+    listed = service.list(TASK, include_past_unfinished=True)
+    assert [t.title for t in listed] == [late.title, "Now"]
+    assert service.list(TASK, status="completed", include_past_unfinished=True) == []

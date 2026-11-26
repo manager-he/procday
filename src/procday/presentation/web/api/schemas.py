@@ -92,7 +92,7 @@ class TaskCreate(In):
     ddl_date: Optional[date] = None
     ddl_time: Optional[time] = None
     tags: Optional[List[str]] = None
-    priority: Optional[int] = Field(None, description=f"1 is highest. Defaults to {DEFAULT_PRIORITY}.")
+    priority: Optional[int] = Field(default=DEFAULT_PRIORITY, description=f"1 is highest. Defaults to {DEFAULT_PRIORITY}.")
     recurrence: Optional[Recurrence] = None
 
 

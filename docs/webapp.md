@@ -130,7 +130,7 @@ List filters (query parameters):
 
 | Kind | Parameters | Default |
 |---|---|---|
-| tasks | `start`, `end` or `days` (from today, at most 365); `by` = `begin` \| `deadline`; `include_undated`; `status` = `todo` \| `completed`; `order` = `date` \| `priority` \| `completion` (latest completed first) | today only, by date and time, undated last |
+| tasks | `start`, `end` or `days` (from today, at most 365); `by` = `begin` \| `deadline`; `include_undated`; `include_past_unfinished` (unfinished tasks dated before the window); `status` = `todo` \| `completed`; `order` = `date` \| `priority` \| `completion` (latest completed first) | today and the next 60 days, by date and time, undated last |
 | events | `start`, `end`; `match` = `starting` \| `spanning` | today only, by date and time |
 | reminders | `include_finished`, `tag` | unfinished only; open first, then by date and time, undated last |
 | records | `start`*, `end`*, `tag`, `order` = `date` \| `newest` | oldest first |
