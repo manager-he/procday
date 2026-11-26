@@ -1,5 +1,6 @@
 
 from sqlalchemy import create_engine, inspect, text
+from sqlalchemy.pool import StaticPool
 
 from .interface import UnitOfWork
 from .unit_of_work import DBUnitOfWork, InMemoryUnitOfWork
@@ -16,7 +17,12 @@ class PersistenceFactory:
 
     def config_db(self, url, clean_mode = False, echo=False):
         logger.info(f"Persistence Factory configuring with database {url}")
-        self.engine = create_engine(url, echo=echo)
+        options = {}
+        if str(url) in ("sqlite://", "sqlite:///:memory:"):
+            # One shared connection, so every thread (e.g. a web server's workers) sees the same
+            # in-memory database instead of each getting its own empty one.
+            options = {"poolclass": StaticPool, "connect_args": {"check_same_thread": False}}
+        self.engine = create_engine(url, echo=echo, **options)
         from procday.database.dbmodel import Base
         if clean_mode:
             Base.metadata.drop_all(self.engine)

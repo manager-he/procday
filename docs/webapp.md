@@ -1,0 +1,204 @@
+# Web App
+
+ProcDay's web app is a second presentation adapter next to the console. It has two parts that share nothing but an API contract:
+
+* **Backend** ([web/api/](../src/procday/presentation/web/api/)): a thin FastAPI layer over `ServiceInterface`. It holds no business logic; every endpoint is one service call.
+* **Frontends** ([web/frontends/](../src/procday/presentation/web/frontends/)): one or more independent browser UIs (themes or layouts). Each talks to the backend only over HTTP and knows it only through the shared contract [web/openapi.json](../src/procday/presentation/web/openapi.json). The backend knows none of them by name.
+
+The app is single-user, like the console: there is no login, and the server listens on `127.0.0.1` only.
+
+---
+
+# Run
+
+```sh
+uv run procday-web                    # ~/.procday/procday.db on http://127.0.0.1:8000
+uv run procday-web --dev              # in-memory database with the "Dev user" profile and sample data
+uv run procday-web --db ./procday.db  # a different database file
+uv run procday-web --frontend dark   # serve web/frontends/dark/dist instead of the default UI
+uv run procday-web --frontend ~/ui   # or any folder holding a build (or a dist/ inside it)
+uv run procday-web --port 9000
+```
+
+`--dev` and `--db` cannot be combined. `--frontend` defaults to `default`. Interactive API docs are at `/docs`. If the chosen frontend has been built (its `dist/index.html` exists), it is served at `/`; otherwise only the API is available. Logs go to `~/.procday/procday.log`.
+
+---
+
+# Layout
+
+```
+src/procday/
+├── bootstrap.py              # shared composition root: logging, storage, service (console and web)
+├── dev_data.py               # sample data for --dev
+└── presentation/web/
+    ├── server.py             # `procday-web` entry point: parse options, build the service, run uvicorn
+    ├── api/
+    │   ├── schemas.py        # the HTTP contract: Pydantic input and output models
+    │   ├── routes.py         # endpoints; each converts its input and makes one service call
+    │   ├── app.py            # create_app(service, frontend_dir): routes, error mapping, built frontend
+    │   └── contract.py       # renders the OpenAPI document every frontend is built from
+    ├── openapi.json          # the shared contract; generated, never edited by hand
+    └── frontends/            # no Python; see "Frontends" below
+        ├── README.md         # the rules every frontend follows
+        ├── default/          # served when --frontend is left out
+        └── <name>/           # any other theme or layout, selected with --frontend <name>
+scripts/export_openapi.py     # writes web/openapi.json
+```
+
+## Dependency Rules
+
+* `web/api` depends on `ServiceInterface`, domain types, and service topics only, like the console. It never imports persistence or database modules; [test_presentation_layering.py](../tests/unit/test_presentation_layering.py) enforces this.
+* Console and web never import each other (also enforced by the layering test).
+* The backend never imports, builds, or templates frontend code. Its only link to a frontend is serving the static files of the build that `--frontend` selects.
+* Frontends never share code with each other or with the backend; they share only `web/openapi.json`.
+* Composition (creating storage and the service) happens in [bootstrap.py](../src/procday/bootstrap.py), which `main.py` and `server.py` both call.
+
+---
+
+# Backend
+
+## Design
+
+* **The service decides everything.** Input models only convert JSON into Python types (`date`, `time`, `Decimal`, `RecurrenceRule`) and reject unknown fields. Required fields, ranges, status rules, tag normalization, and recurrence behavior are all checked by the service's request builder.
+* **Only what the client sent is passed on.** `In.to_service()` keeps just the fields present in the request body, and list endpoints drop query parameters that were not given. The service therefore applies its own defaults, and the update rule carries over unchanged: on `PATCH`, a field left out keeps its value and a field sent as `null` is cleared.
+* **Outputs are read from domain objects.** Output models (`TaskOut`, `EventOut`, …) are built with `model_validate(domain_object)`. They never include `user_id`.
+* **Errors are mapped in one place** (`app.py`).
+* **Endpoints are plain `def`**, because the service and SQLAlchemy are synchronous; FastAPI runs them in a thread pool.
+
+## Conventions
+
+| | |
+|---|---|
+| Dates | `YYYY-MM-DD` |
+| Times | input `HH:MM` or `HH:MM:SS`; output `HH:MM:SS` |
+| Timestamps | ISO 8601 (`completed_at`) |
+| Record values | JSON numbers (exact `Decimal` inside the service) |
+| Item type | every item has `kind`: `task`, `event`, `reminder`, or `record` |
+| Record date | `record_date` (stored as the item's `begin_date`) |
+
+## Errors
+
+| Status | Cause | `detail` |
+|---|---|---|
+| 404 | `NotFoundError`: unknown id, or no user set up yet | message string |
+| 409 | `ConflictError`: e.g. setting up the user twice | message string |
+| 422 | `InvalidInputError`: a service rule rejected a value | message string |
+| 422 | Request shape rejected before the service: unknown field, wrong JSON type, malformed date | FastAPI's list of `{loc, msg, type}` |
+| 400 | any other `ProcdayError` | message string |
+
+## Endpoints
+
+All paths are under `/api`. Created items return `201`; deleting returns `200` with the deleted item.
+
+### User
+
+| Method | Path | Body | Result |
+|---|---|---|---|
+| GET | `/user` | | `UserOut`; 404 before first-launch setup |
+| POST | `/user` | `name`*, `email`, `address` | `UserOut`; 409 if the user exists |
+
+Item, report, and tag calls return 404 until the user is set up.
+
+### Items
+
+Each kind has the same five endpoints:
+
+| Method | Path | Body | Result |
+|---|---|---|---|
+| GET | `/{kind}` | | list (filters below) |
+| POST | `/{kind}` | `*Create` | created item |
+| GET | `/{kind}/{id}` | | item |
+| PATCH | `/{kind}/{id}` | `*Update` | updated item |
+| DELETE | `/{kind}/{id}` | | deleted item |
+
+`{kind}` is `tasks`, `events`, `reminders`, or `records`. Fields (`*` = required on create):
+
+| Kind | Create / update fields | Update only |
+|---|---|---|
+| tasks | `title`*, `description`, `target_date`, `target_time`, `ddl_date`, `ddl_time`, `tags`, `priority` (1 = highest), `recurrence` (create only) | `status`: `todo`, `completed` |
+| events | `title`*, `description`, `begin_date`, `begin_time`, `end_date`, `end_time`, `tags`, `location`, `link`, `recurrence` (create only) | `status`: `todo`, `in progress`, `completed`, `missed` |
+| reminders | `title`*, `description`, `begin_date`, `begin_time`, `tags` | `status`: `todo`, `completed` |
+| records | `title`*, `value`*, `unit`*, `description`, `record_date` (default today), `record_class`, `tags` | |
+
+`recurrence` is `{frequency, interval, end_date, max_occurrences}`, with `frequency` one of `daily`, `weekly` (default), `monthly`, `yearly` and `interval` defaulting to 1. A recurring item needs its date (`target_date` or `begin_date`).
+
+List filters (query parameters):
+
+| Kind | Parameters | Default |
+|---|---|---|
+| tasks | `start`, `end` or `days` (from today, at most 365); `by` = `begin` \| `deadline`; `include_undated`; `order` = `date` \| `priority` | today only |
+| events | `start`, `end`; `match` = `starting` \| `spanning` | today only |
+| reminders | `include_finished`, `tag` | unfinished only |
+| records | `start`*, `end`*, `tag` | |
+
+Date windows for tasks, events, and the agenda are at most 366 days.
+
+Recurring tasks and events behave as in the service:
+
+* Listing them stores the occurrences the window calls for.
+* Completing a recurring task or finishing an event creates its next occurrence.
+* Changing a shared field (title, description, tags, priority, location, link) applies to the whole series.
+* Moving an occurrence to another date returns a new item with a new `id`; the original is cancelled.
+* Deleting an occurrence cancels it, so the series does not recreate it. Cancelled items never appear in any response.
+
+### Reports
+
+| Method | Path | Parameters | Result |
+|---|---|---|---|
+| GET | `/reports/agenda` | `start`*, `end`* | tasks and events in the window, told apart by `kind` |
+| GET | `/reports/weekly-summary` | `reference_date` (default today) | `week_start`, `week_end`, `completed_count`, `unfinished_count`, `completed_tasks`, `unfinished_tasks` |
+| GET | `/reports/monthly-overview` | `year`*, `month`* | `month_start`, `record_count`, `totals_by_unit` (unit → number), `tag_totals` (`tag`, `unit`, `total`, `count`) |
+
+### Tags
+
+| Method | Path | Input | Result |
+|---|---|---|---|
+| GET | `/tags` | `kind` = `task` \| `event` \| `reminder` \| `record` (default all kinds) | `[{name, count}]` |
+| PATCH | `/tags/{name}` | body `{new_name}` | `{renamed}`: how many items carried the tag |
+
+## Changing the API
+
+1. Edit [schemas.py](../src/procday/presentation/web/api/schemas.py) and [routes.py](../src/procday/presentation/web/api/routes.py). A new service field usually needs only a new field on the matching `Create`, `Update`, and `Out` models.
+2. Run `uv run python scripts/export_openapi.py` to refresh `web/openapi.json`. [test_contract.py](../tests/integration/web/test_contract.py) fails until you do.
+3. Update each frontend from the new contract (see below).
+
+---
+
+# Frontends
+
+Frontends are plug-ins: each folder in `web/frontends/` is a complete, independent UI, and a new theme or layout is a new folder, never a backend change. The rules every frontend follows are in [frontends/README.md](../src/procday/presentation/web/frontends/README.md); in short:
+
+* **Self-contained.** Its own `package.json`, lockfile, `node_modules/`, sources, and `SPEC.md`; nothing shared with other frontends.
+* **Rebuildable from two files.** Its `SPEC.md` (pages, features, look and feel, in plain language) and the shared `web/openapi.json`. API types are generated from the contract, so an API change shows up as a compile error rather than a silent bug.
+* **HTTP only.** It calls same-origin `/api/...`. During development its dev server forwards `/api` to port 8000.
+* **Builds to its own `dist/`.** `procday-web --frontend <name>` serves `frontends/<name>/dist/` at `/`. Paths without a file extension outside `/api` are answered with `index.html`, so the frontend can route on the client (`/tasks/3`) without the backend knowing its pages.
+* **First launch.** On `GET /api/user` → 404 it shows a setup screen and calls `POST /api/user`.
+* **Errors.** It shows `detail` when it is a string, and each entry's `msg` when it is a list.
+* **Local tools only.** Nothing is installed globally; `node_modules/` and `dist/` are git-ignored, and frontend sources and `node_modules` are excluded from the Python wheel.
+
+The planned `default` frontend uses Vite + React + TypeScript + Tailwind; another frontend may use any stack that follows the rules.
+
+## Development
+
+```sh
+uv run procday-web --dev                  # backend on :8000
+cd src/procday/presentation/web/frontends/default
+npm install
+npm run dev                               # UI on :5173, /api forwarded to :8000
+npm run build                             # writes dist/, served by procday-web at /
+```
+
+## New Theme or Layout
+
+Create `frontends/<name>/` with a `SPEC.md`, build it from that and `web/openapi.json`, run `npm run build`, and start `uv run procday-web --frontend <name>`. To change an existing frontend when requirements change, edit its `SPEC.md` (and re-export `openapi.json` if the API changed), then regenerate it.
+
+---
+
+# Testing
+
+* [tests/integration/web/test_api.py](../tests/integration/web/test_api.py) drives the real app with FastAPI's `TestClient` on an in-memory SQLite service. It covers first-launch setup, the task lifecycle (including partial update and clearing), input errors, recurring tasks, events and the agenda, reminders, records and the monthly overview, the weekly summary, tags, dev mode across request threads, serving a built frontend, and answering client-side routes with `index.html` while missing assets and unknown `/api` paths stay 404.
+* [tests/integration/web/test_contract.py](../tests/integration/web/test_contract.py) checks that `web/openapi.json` matches the API.
+* [tests/integration/web/test_server.py](../tests/integration/web/test_server.py) checks how `--frontend` picks the folder to serve.
+* [tests/unit/test_presentation_layering.py](../tests/unit/test_presentation_layering.py) checks the import rules above.
+
+The in-memory SQLite database uses one shared connection (`StaticPool` in [factory.py](../src/procday/persistence/factory.py)). Without it, each request thread of the web server would open its own empty in-memory database in `--dev` mode.

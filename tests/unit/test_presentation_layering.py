@@ -27,3 +27,10 @@ def test_service_depends_only_on_persistence_interfaces():
             assert name == "procday.persistence.interface", (path, name)
         assert not name.startswith("procday.database"), path
         assert not name.startswith("sqlalchemy"), path
+
+
+def test_console_and_web_do_not_import_each_other():
+    for path, name in imported_modules("presentation/web"):
+        assert not name.startswith("procday.presentation.console"), path
+    for path, name in imported_modules("presentation/console"):
+        assert not name.startswith("procday.presentation.web"), path
