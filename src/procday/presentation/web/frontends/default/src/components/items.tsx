@@ -4,7 +4,7 @@ import { events, reminders, tasks, type CalendarEvent, type EventStatus, type Re
 import { useMutate } from "../api/hooks";
 import { useEditor } from "../editors/EditorHost";
 import { EVENT_STATUSES } from "../editors/EventEditor";
-import { formatDay, formatDayInline, formatMonthDay, formatTime, today } from "../lib/dates";
+import { formatDay, formatDayInline, formatMonthDay, formatTime } from "../lib/dates";
 import { CheckCircle, cx, Meta, PriorityFlag, TagChip } from "./ui";
 
 const rowClass =
@@ -30,7 +30,7 @@ export function TaskRow({ task, showDate = true }: { task: Task; showDate?: bool
   const mutate = useMutate();
   const edit = useEditor();
   const done = task.status === "completed";
-  const overdue = !done && task.ddl_date !== null && task.ddl_date < today();
+  const lateDeadline = task.overdue && task.ddl_date !== null;
 
   const toggle = () =>
     mutate(() => tasks.update(task.id, { status: done ? "todo" : "completed" }), done ? "Task reopened" : "Task completed");
@@ -44,7 +44,7 @@ export function TaskRow({ task, showDate = true }: { task: Task; showDate?: bool
     ),
     !showDate && task.target_time && <Meta key="time" icon={Clock}>{formatTime(task.target_time)}</Meta>,
     task.ddl_date && (
-      <Meta key="ddl" icon={Flag} className={cx(overdue && "!text-rose-600 dark:!text-rose-400")}>
+      <Meta key="ddl" icon={Flag} className={cx(lateDeadline && "!text-rose-600 dark:!text-rose-400")}>
         Due {formatDayInline(task.ddl_date)}
         {task.ddl_time && ` ${formatTime(task.ddl_time)}`}
       </Meta>
@@ -109,7 +109,7 @@ export function EventStatusMenu({ event }: { event: CalendarEvent }) {
 
 export function EventRow({ event }: { event: CalendarEvent }) {
   const edit = useEditor();
-  const finished = event.status === "completed" || event.status === "missed";
+  const finished = event.finished;
   return (
     <div role="button" tabIndex={0} className={rowClass} onClick={() => edit({ kind: "event", item: event })} onKeyDown={(e) => e.key === "Enter" && edit({ kind: "event", item: event })}>
       <span className={cx("mt-1 h-9 w-1 shrink-0 rounded-full", finished ? "bg-zinc-300 dark:bg-zinc-700" : "bg-sky-500")} />

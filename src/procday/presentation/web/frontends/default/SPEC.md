@@ -33,13 +33,15 @@ Today · Tasks · Calendar · Reminders · Records · Review · Tags. Each page 
 
 ### Tasks
 * Quick add bar at the top (title only, undated).
-* Loads tasks from 14 days ago to 60 days ahead, including undated ones, and groups them: Overdue (unfinished, date before today; rose accent), Today, Tomorrow, This week, Later, Someday (undated), and Completed (collapsed by default).
-* A toggle orders tasks within each group by priority instead of time.
+* Loads open tasks in the server's default window, with undated tasks and unfinished tasks from before it (`status=todo`, `include_undated`, `include_past_unfinished`).
+* Groups them by the server's fields, keeping the server's order inside each group: Overdue (`overdue`; rose accent), then by `days_to_start` (or else `days_to_end`): Today (0 or less), Tomorrow (1), Next 7 days, Later, and Someday (no date).
+* "Completed this week" (collapsed by default) lists the weekly summary's completed tasks.
+* A toggle asks the server for `order=priority` instead of `order=date`.
 * Each row: round checkbox (complete / reopen), title, short description, target date/time, deadline (rose when past), tags, priority flag, and a repeat icon for recurring tasks. Clicking a row opens the editor.
 
 ### Calendar
 * A week view: previous / next week buttons, a "Today" button, and a strip of seven day pills with a dot on days that have events.
-* Below, each day of the week with its events (`match=spanning`, so multi-day events appear on every day they cover), showing time range or "All day", title, location, link, tags, and a status menu (todo, in progress, completed, missed).
+* Below, each day of the week from `/api/reports/daily-agenda`: its tasks and the events running that day (multi-day events appear on every day they cover), in the server's order. Events show time range or "All day", title, location, link, tags, and a status menu (todo, in progress, completed, missed); tasks show as task rows.
 * "New event" opens the editor; clicking an event edits it.
 
 ### Reminders
@@ -53,8 +55,8 @@ Today · Tasks · Calendar · Reminders · Records · Review · Tags. Each page 
 * The month's records grouped by date: title, tags, and value with unit, right-aligned in tabular numbers.
 
 ### Review
-* The weekly summary (`/api/reports/weekly-summary`), with previous / next week navigation.
-* A completion ring (completed of all) with the two counts, then the completed and unfinished task lists.
+* The weekly summary (`/api/reports/weekly-summary`), with previous / next week navigation (by a reference date; the week and its label come from `week_start` / `week_end`).
+* A completion ring showing `completion_rate`, the two counts, then the completed and unfinished task lists.
 
 ### Tags
 * All tags with usage counts (`/api/tags`) as a clean list; each can be renamed inline (`PATCH /api/tags/{name}`), showing how many items changed.
@@ -63,10 +65,10 @@ Today · Tasks · Calendar · Reminders · Records · Review · Tags. Each page 
 
 Dialogs centred on desktop and full-width sheets on mobile; Escape or clicking outside closes them. Forms send only what the API expects: on create, empty optional fields are left out; on edit, every editable field is sent and empty optional fields are sent as `null` (which clears them).
 
-* **Task**: title, description, target date and time, deadline date and time, priority (segmented P1–P4), tags; on create, recurrence.
+* **Task**: title, description, target date and time, deadline date and time, priority (segmented P1–P4; none selected on create means the server default), tags; on create, recurrence.
 * **Event**: title, description, start date and time, end date and time, location, link, tags; on create, recurrence; on edit, status (segmented).
 * **Reminder**: title, description, date, time, tags.
-* **Record**: title, value, unit (suggest units already used), date (default today), tags, description, and record class under "More".
+* **Record**: title, value, unit (suggestions from `/api/units`), date (empty means the server default, today), tags, description, and record class under "More".
 * **Recurrence**: "Does not repeat" or daily / weekly / monthly / yearly, every N, and ends never / on a date / after N times. It needs a date, so the form asks for one when recurrence is set.
 * **Tags input**: chips; Enter or comma adds a tag, Backspace removes the last one; suggests existing tags.
 * Editing a recurring item shows a short note that title, description, tags, and priority / location / link apply to the whole series.
@@ -74,6 +76,7 @@ Dialogs centred on desktop and full-width sheets on mobile; Escape or clicking o
 
 ## Behaviour
 
+* The frontend presents; it does not decide. Overdue, finished, day counts, ordering, which day an event falls on, completion rates, defaults, and tag normalization all come from the server (`overdue`, `finished`, `days_to_start`, `days_to_end`, list order, daily agenda, weekly summary, contract defaults). Client-side checks (a number for value, a date for recurrence) are hints only.
 * After any change, every list on screen refreshes (completing a recurring task can create the next occurrence).
 * Errors appear as a toast: `detail` when it is a string, otherwise each entry's `msg`.
 * Loading shows soft skeleton rows, not spinners.

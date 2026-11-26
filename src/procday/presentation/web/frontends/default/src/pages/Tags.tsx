@@ -14,7 +14,7 @@ function TagRow({ name, count }: { name: string; count: number }) {
 
   const save = async (event: FormEvent) => {
     event.preventDefault();
-    const next = draft.trim().toLowerCase();
+    const next = draft.trim();
     if (!next || next === name) return setEditing(false);
     const result = await mutate(() => tagApi.rename(name, next));
     if (result) {

@@ -8,6 +8,7 @@ import { useEditor, useNewShortcut } from "../editors/EditorHost";
 import { formatLongDay, formatTime, greeting, today } from "../lib/dates";
 import { Link } from "../lib/router";
 
+/** The time shown beside a schedule entry. */
 const timeOf = (entry: AgendaEntry) => (entry.kind === "task" ? entry.target_time : entry.begin_time) ?? "";
 
 export function TodayPage() {
@@ -19,10 +20,11 @@ export function TodayPage() {
   const edit = useEditor();
   useNewShortcut(() => edit({ kind: "task", defaults: { target_date: now } }));
 
-  const entries = [...(agenda.data ?? [])].sort((a, b) => timeOf(a).localeCompare(timeOf(b)));
-  const tasksLeft = entries.filter((e) => e.kind === "task" && e.status !== "completed").length;
+  const entries = agenda.data ?? []; // already in date and time order
+  const tasksLeft = entries.filter((e) => e.kind === "task" && !e.finished).length;
   const eventCount = entries.filter((e) => e.kind === "event").length;
-  const dueToday = (due.data ?? []).filter((t) => t.target_date !== now);
+  // Tasks due today that are not already in today's schedule.
+  const dueToday = (due.data ?? []).filter((t) => t.days_to_start !== 0);
 
   return (
     <>

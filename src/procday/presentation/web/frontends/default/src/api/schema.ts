@@ -415,7 +415,7 @@ export interface components {
             description?: string | null;
             /**
              * Record Class
-             * @description Defaults to 'daily record'.
+             * @default daily record
              */
             record_class?: string | null;
             /**
@@ -485,12 +485,12 @@ export interface components {
              * @default weekly
              * @enum {string}
              */
-            frequency: "daily" | "weekly" | "monthly" | "yearly";
+            frequency?: "daily" | "weekly" | "monthly" | "yearly";
             /**
              * Interval
              * @default 1
              */
-            interval: number;
+            interval?: number;
             /** Max Occurrences */
             max_occurrences?: number | null;
         };
@@ -590,6 +590,7 @@ export interface components {
             /**
              * Priority
              * @description 1 is highest. Defaults to 4.
+             * @default 4
              */
             priority?: number | null;
             recurrence?: components["schemas"]["Recurrence"] | null;
@@ -1425,6 +1426,7 @@ export interface operations {
                 days?: number | null;
                 by?: ("begin" | "deadline") | null;
                 include_undated?: boolean | null;
+                include_past_unfinished?: boolean | null;
                 status?: ("todo" | "completed") | null;
                 order?: ("date" | "priority" | "completion") | null;
             };

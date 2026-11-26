@@ -11,7 +11,7 @@ export function RecordsPage() {
   const now = today();
   const [month, setMonth] = useState(() => ({ year: Number(now.slice(0, 4)), month: Number(now.slice(5, 7)) }));
   const range = monthRange(month.year, month.month);
-  const list = useRecords(range);
+  const list = useRecords({ ...range, order: "newest" });
   const overview = useMonthlyOverview(month.year, month.month);
   const edit = useEditor();
   const inThisMonth = range.start <= now && now <= range.end;
@@ -20,7 +20,7 @@ export function RecordsPage() {
 
   const byDate = useMemo(() => {
     const groups = new Map<string, RecordItem[]>();
-    for (const record of [...(list.data ?? [])].sort((a, b) => (b.record_date ?? "").localeCompare(a.record_date ?? ""))) {
+    for (const record of list.data ?? []) {
       const key = record.record_date ?? "";
       groups.set(key, [...(groups.get(key) ?? []), record]);
     }
@@ -28,9 +28,10 @@ export function RecordsPage() {
   }, [list.data]);
 
   const tagsByUnit = useMemo(() => {
+    // Tag totals arrive sorted by total; only split them by unit.
     const units = new Map<string, { tag: string; total: number; count: number }[]>();
     for (const t of overview.data?.tag_totals ?? []) units.set(t.unit, [...(units.get(t.unit) ?? []), t]);
-    return [...units.entries()].map(([unit, tags]) => [unit, tags.sort((a, b) => b.total - a.total)] as const);
+    return [...units.entries()];
   }, [overview.data]);
 
   const totals = Object.entries(overview.data?.totals_by_unit ?? {});

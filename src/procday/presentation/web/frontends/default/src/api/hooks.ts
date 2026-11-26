@@ -23,8 +23,14 @@ export const useRecords = (query: RecordQuery) =>
 export const useAgenda = (start: string, end: string) =>
   useQuery({ queryKey: ["agenda", start, end], queryFn: () => client.reports.agenda(start, end) });
 
-export const useWeeklySummary = (reference: string) =>
-  useQuery({ queryKey: ["weekly", reference], queryFn: () => client.reports.weeklySummary(reference) });
+export const useDailyAgenda = (start: string, end: string) =>
+  useQuery({ queryKey: ["daily-agenda", start, end], queryFn: () => client.reports.dailyAgenda(start, end) });
+
+/** The week containing `reference` (default: this week, by the service's calendar). */
+export const useWeeklySummary = (reference?: string) =>
+  useQuery({ queryKey: ["weekly", reference ?? "now"], queryFn: () => client.reports.weeklySummary(reference) });
+
+export const useUnits = () => useQuery({ queryKey: ["units"], queryFn: client.units.list });
 
 export const useMonthlyOverview = (year: number, month: number) =>
   useQuery({ queryKey: ["monthly", year, month], queryFn: () => client.reports.monthlyOverview(year, month) });

@@ -529,7 +529,7 @@
                 "type": "null"
               }
             ],
-            "description": "Defaults to 'daily record'.",
+            "default": "daily record",
             "title": "Record Class"
           },
           "record_date": {

@@ -14,8 +14,8 @@ export function RemindersPage() {
   const edit = useEditor();
   useNewShortcut(() => edit({ kind: "reminder", defaults: tag ? { tags: [tag] } : undefined }));
 
-  const items = [...(data ?? [])].sort((a, b) => Number(a.status === "completed") - Number(b.status === "completed"));
-  const open = items.filter((r) => r.status !== "completed").length;
+  const items = data ?? []; // open first, then by date and time
+  const open = items.filter((r) => !r.finished).length;
 
   const chip = (label: string, active: boolean, onClick: () => void) => (
     <button

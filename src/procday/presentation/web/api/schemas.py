@@ -203,7 +203,7 @@ class RecordCreate(In):
     unit: str
     description: Optional[str] = None
     record_date: Optional[date] = Field(None, description="Defaults to the service's today.")
-    record_class: Optional[str] = Field(None, description=f"Defaults to {RECORD_CLASS_DEFAULT!r}.")
+    record_class: Optional[str] = Field(default=RECORD_CLASS_DEFAULT)
     tags: Optional[List[str]] = None
 
 

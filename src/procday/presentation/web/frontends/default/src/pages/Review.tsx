@@ -3,12 +3,11 @@ import { useState } from "react";
 import { useWeeklySummary } from "../api/hooks";
 import { List, TaskRow } from "../components/items";
 import { Button, EmptyState, IconButton, PageHeader, SectionTitle, Skeleton } from "../components/ui";
-import { addDays, formatWeek, startOfWeek, today } from "../lib/dates";
+import { addDays, formatMonthDay, today } from "../lib/dates";
 
-function Ring({ done, total }: { done: number; total: number }) {
+function Ring({ share }: { share: number }) {
   const r = 52;
   const circumference = 2 * Math.PI * r;
-  const share = total ? done / total : 0;
   return (
     <div className="relative size-36 shrink-0">
       <svg viewBox="0 0 120 120" className="size-full -rotate-90">
@@ -30,20 +29,21 @@ function Ring({ done, total }: { done: number; total: number }) {
 
 export function ReviewPage() {
   const now = today();
-  const [monday, setMonday] = useState(() => startOfWeek(now));
-  const { data, isPending } = useWeeklySummary(monday);
-  const thisWeek = monday === startOfWeek(now);
+  // Any day in the week picks it; the service decides where the week starts and ends.
+  const [reference, setReference] = useState(now);
+  const { data, isPending } = useWeeklySummary(reference);
+  const thisWeek = data ? data.week_start <= now && now <= data.week_end : true;
 
   return (
     <>
       <PageHeader
         title="Weekly review"
-        subtitle={thisWeek ? `This week · ${formatWeek(monday)}` : formatWeek(monday)}
+        subtitle={data ? `${thisWeek ? "This week · " : ""}${formatMonthDay(data.week_start)} – ${formatMonthDay(data.week_end)}` : " "}
         actions={
           <div className="flex items-center">
-            <IconButton icon={ChevronLeft} label="Previous week" onClick={() => setMonday(addDays(monday, -7))} />
-            <Button size="sm" variant="ghost" disabled={thisWeek} onClick={() => setMonday(startOfWeek(now))}>This week</Button>
-            <IconButton icon={ChevronRight} label="Next week" onClick={() => setMonday(addDays(monday, 7))} />
+            <IconButton icon={ChevronLeft} label="Previous week" onClick={() => setReference(addDays(reference, -7))} />
+            <Button size="sm" variant="ghost" disabled={thisWeek} onClick={() => setReference(now)}>This week</Button>
+            <IconButton icon={ChevronRight} label="Next week" onClick={() => setReference(addDays(reference, 7))} />
           </div>
         }
       />
@@ -53,7 +53,7 @@ export function ReviewPage() {
       ) : (
         <>
           <div className="card mb-8 flex flex-col items-center gap-8 p-6 sm:flex-row sm:p-8">
-            <Ring done={data.completed_count} total={data.completed_count + data.unfinished_count} />
+            <Ring share={data.completion_rate} />
             <div className="grid w-full flex-1 grid-cols-2 gap-4">
               <div className="rounded-2xl bg-indigo-50 p-5 dark:bg-indigo-500/10">
                 <div className="text-3xl font-semibold tracking-tight text-indigo-700 tabular-nums dark:text-indigo-300">{data.completed_count}</div>

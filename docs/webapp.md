@@ -22,6 +22,9 @@ uv run procday-web --port 9000
 
 `--dev` and `--db` cannot be combined. `--frontend` defaults to `default`. Interactive API docs are at `/docs`. If the chosen frontend has been built (its `dist/index.html` exists), it is served at `/`; otherwise only the API is available. Logs go to `~/.procday/procday.log`.
 
+`http://127.0.0.1:8000/docs` Swagger UI
+`http://127.0.0.1:8000/redoc` read-only documentation,
+
 ---
 
 # Layout

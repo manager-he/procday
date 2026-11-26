@@ -20,6 +20,7 @@ export type RecordCreate = S["RecordCreate"];
 export type RecordUpdate = S["RecordUpdate"];
 export type Recurrence = S["Recurrence"];
 export type WeeklySummary = S["WeeklySummaryOut"];
+export type DayAgenda = S["DayAgendaOut"];
 export type MonthlyOverview = S["MonthlyOverviewOut"];
 export type TagCount = S["TagCount"];
 export type AgendaEntry = Task | CalendarEvent;
@@ -112,10 +113,16 @@ export const records = {
 export const reports = {
   agenda: (start: string, end: string) =>
     unwrap(api.GET("/api/reports/agenda", { params: { query: { start, end } } })),
+  dailyAgenda: (start: string, end: string) =>
+    unwrap(api.GET("/api/reports/daily-agenda", { params: { query: { start, end } } })),
   weeklySummary: (reference_date?: string) =>
     unwrap(api.GET("/api/reports/weekly-summary", { params: { query: { reference_date } } })),
   monthlyOverview: (year: number, month: number) =>
     unwrap(api.GET("/api/reports/monthly-overview", { params: { query: { year, month } } })),
+};
+
+export const units = {
+  list: () => unwrap(api.GET("/api/units")),
 };
 
 export const tags = {

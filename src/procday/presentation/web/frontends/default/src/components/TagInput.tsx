@@ -2,7 +2,8 @@ import { X } from "lucide-react";
 import { useId, useState, type KeyboardEvent } from "react";
 import { useTags } from "../api/hooks";
 
-const clean = (text: string) => text.trim().toLowerCase().replace(/^#/, "");
+// Only tidies typing; the service normalizes tags (case, length) when the item is saved.
+const clean = (text: string) => text.trim().replace(/^#/, "");
 
 /** Tags as chips: Enter or comma adds one, Backspace on an empty input removes the last. */
 export function TagInput({ value, onChange }: { value: string[]; onChange: (tags: string[]) => void }) {

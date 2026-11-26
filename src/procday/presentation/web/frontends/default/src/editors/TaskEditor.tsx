@@ -16,7 +16,8 @@ export function TaskEditor({ item, defaults, onClose }: { item?: Task; defaults?
     target_time: inputTime(item?.target_time),
     ddl_date: item?.ddl_date ?? defaults?.ddl_date ?? "",
     ddl_time: inputTime(item?.ddl_time),
-    priority: item?.priority ?? defaults?.priority ?? 4,
+    // null: not chosen, so the service applies its default priority.
+    priority: (item?.priority ?? defaults?.priority ?? null) as number | null,
     tags: item?.tags ?? defaults?.tags ?? [],
   });
   const [recurrence, setRecurrence] = useState(noRecurrence);
@@ -31,7 +32,7 @@ export function TaskEditor({ item, defaults, onClose }: { item?: Task; defaults?
       target_time: form.target_time || null,
       ddl_date: form.ddl_date || null,
       ddl_time: form.ddl_time || null,
-      priority: form.priority,
+      priority: form.priority ?? undefined,
       tags: form.tags,
     };
     if (!item) {
@@ -58,7 +59,7 @@ export function TaskEditor({ item, defaults, onClose }: { item?: Task; defaults?
         <Field label="Deadline"><Input type="date" value={form.ddl_date} onChange={(event) => set({ ddl_date: event.target.value })} /></Field>
         <Field label="Deadline time"><Input type="time" value={form.ddl_time} onChange={(event) => set({ ddl_time: event.target.value })} /></Field>
       </Row>
-      <Field label="Priority">
+      <Field label="Priority" hint={form.priority === null ? "Not set: the default priority is used." : undefined}>
         <Segmented
           value={form.priority}
           onChange={(priority) => set({ priority })}
