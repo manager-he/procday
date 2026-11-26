@@ -176,7 +176,7 @@ Frontends are plug-ins: each folder in `web/frontends/` is a complete, independe
 * **Errors.** It shows `detail` when it is a string, and each entry's `msg` when it is a list.
 * **Local tools only.** Nothing is installed globally; `node_modules/` and `dist/` are git-ignored, and frontend sources and `node_modules` are excluded from the Python wheel.
 
-The planned `default` frontend uses Vite + React + TypeScript + Tailwind; another frontend may use any stack that follows the rules.
+The `default` frontend ([frontends/default/](../src/procday/presentation/web/frontends/default/), specified by its [SPEC.md](../src/procday/presentation/web/frontends/default/SPEC.md)) uses Vite + React + TypeScript + Tailwind, TanStack Query for data, and `openapi-fetch` with types generated from the contract on every `npm run dev` / `npm run build`. Another frontend may use any stack that follows the rules.
 
 ## Development
 

@@ -1,0 +1,49 @@
+@import "tailwindcss";
+@import "@fontsource-variable/inter";
+
+@theme {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  --animate-fade-in: fade-in 160ms ease-out;
+  --animate-rise-in: rise-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --animate-toast-in: rise-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  @keyframes fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes rise-in {
+    from { opacity: 0; transform: translateY(10px) scale(0.985); }
+    to { opacity: 1; transform: none; }
+  }
+}
+
+@layer base {
+  html {
+    @apply bg-zinc-50 text-zinc-900 antialiased dark:bg-zinc-950 dark:text-zinc-100;
+    font-feature-settings: "cv11", "ss01";
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    @apply min-h-dvh text-[15px] leading-normal;
+  }
+  ::selection {
+    @apply bg-indigo-500/20;
+  }
+  /* Suggestion lists (tags, units) appear as you type; no dropdown arrow. */
+  input[list]::-webkit-calendar-picker-indicator {
+    display: none !important;
+  }
+  input[type="date"]::-webkit-calendar-picker-indicator,
+  input[type="time"]::-webkit-calendar-picker-indicator {
+    @apply cursor-pointer opacity-50 dark:invert;
+  }
+}
+
+@utility card {
+  @apply rounded-2xl bg-white shadow-[0_1px_2px_rgb(0_0_0/0.04)] ring-1 ring-zinc-950/5 dark:bg-zinc-900 dark:ring-white/10;
+}
+
+@utility field {
+  @apply block w-full rounded-xl border-0 bg-white px-3.5 py-2.5 text-[15px] text-zinc-900 shadow-[0_1px_2px_rgb(0_0_0/0.04)] ring-1 ring-zinc-950/10 transition outline-none placeholder:text-zinc-400 focus:ring-2 focus:ring-indigo-500 dark:bg-zinc-900 dark:text-zinc-100 dark:ring-white/10 dark:placeholder:text-zinc-500 dark:focus:ring-indigo-400;
+}

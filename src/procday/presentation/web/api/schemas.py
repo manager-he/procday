@@ -34,7 +34,8 @@ class In(BaseModel):
 
 
 class Out(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+    # Every output field is always present, so the schema marks fields with defaults (like `kind`) required.
+    model_config = ConfigDict(from_attributes=True, json_schema_serialization_defaults_required=True)
 
 
 # Users.

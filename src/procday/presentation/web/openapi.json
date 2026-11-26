@@ -241,6 +241,7 @@
           }
         },
         "required": [
+          "kind",
           "id",
           "title",
           "description",
@@ -574,6 +575,7 @@
           }
         },
         "required": [
+          "kind",
           "id",
           "title",
           "value",
@@ -850,6 +852,7 @@
           }
         },
         "required": [
+          "kind",
           "id",
           "title",
           "description",
@@ -1239,6 +1242,7 @@
           }
         },
         "required": [
+          "kind",
           "id",
           "title",
           "description",
@@ -1443,7 +1447,9 @@
         },
         "required": [
           "id",
-          "name"
+          "name",
+          "email",
+          "address"
         ],
         "title": "UserOut",
         "type": "object"
