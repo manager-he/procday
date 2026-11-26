@@ -7,7 +7,7 @@ from datetime import date, timedelta
 from typing import Iterator, List, Mapping, Optional
 
 from procday.domain.errors import InvalidInputError
-from procday.domain.item import CANCELLED, Event, Task
+from procday.domain.item import CANCELLED, FINISHED_STATUSES, Event, Task
 from procday.domain.kinds import ItemKind, kind_of
 from procday.domain.recurrence import Recurrence, RecurrenceRule
 from procday.persistence.interface import ItemQuery, UnitOfWork
@@ -79,9 +79,7 @@ def anchor_of(item: Item) -> Optional[date]:
 
 def is_finished(item: Item) -> bool:
     """Finished items trigger the next occurrence: completed tasks, completed or missed events."""
-    if isinstance(item, Task):
-        return item.status == "completed"
-    return item.status in ("completed", "missed")
+    return item.status in FINISHED_STATUSES
 
 
 def template_of(series: List[Item]) -> Optional[Item]:

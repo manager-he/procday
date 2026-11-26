@@ -132,6 +132,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/reports/daily-agenda": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Daily Agenda */
+        get: operations["get_daily_agenda"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/reports/monthly-overview": {
         parameters: {
             query?: never;
@@ -237,6 +254,23 @@ export interface paths {
         patch: operations["update_task"];
         trace?: never;
     };
+    "/api/units": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Units */
+        get: operations["list_units"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/user": {
         parameters: {
             query?: never;
@@ -259,6 +293,16 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** DayAgendaOut */
+        DayAgendaOut: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Entries */
+            entries: (components["schemas"]["TaskOut"] | components["schemas"]["EventOut"])[];
+        };
         /** EventCreate */
         EventCreate: {
             /** Begin Date */
@@ -287,12 +331,18 @@ export interface components {
             begin_date: string | null;
             /** Begin Time */
             begin_time: string | null;
+            /** Days To End */
+            days_to_end: number | null;
+            /** Days To Start */
+            days_to_start: number | null;
             /** Description */
             description: string | null;
             /** End Date */
             end_date: string | null;
             /** End Time */
             end_time: string | null;
+            /** Finished */
+            finished: boolean;
             /** Id */
             id: number;
             /**
@@ -304,6 +354,8 @@ export interface components {
             link: string | null;
             /** Location */
             location: string | null;
+            /** Overdue */
+            overdue: boolean;
             /** Recurrence Id */
             recurrence_id: number | null;
             /** Status */
@@ -361,9 +413,15 @@ export interface components {
         RecordCreate: {
             /** Description */
             description?: string | null;
-            /** Record Class */
+            /**
+             * Record Class
+             * @description Defaults to 'daily record'.
+             */
             record_class?: string | null;
-            /** Record Date */
+            /**
+             * Record Date
+             * @description Defaults to the service's today.
+             */
             record_date?: string | null;
             /** Tags */
             tags?: string[] | null;
@@ -376,6 +434,8 @@ export interface components {
         };
         /** RecordOut */
         RecordOut: {
+            /** Days To Start */
+            days_to_start: number | null;
             /** Description */
             description: string | null;
             /** Id */
@@ -453,8 +513,12 @@ export interface components {
             begin_date: string | null;
             /** Begin Time */
             begin_time: string | null;
+            /** Days To Start */
+            days_to_start: number | null;
             /** Description */
             description: string | null;
+            /** Finished */
+            finished: boolean;
             /** Id */
             id: number;
             /**
@@ -463,6 +527,8 @@ export interface components {
              * @constant
              */
             kind: "reminder";
+            /** Overdue */
+            overdue: boolean;
             /** Status */
             status: string;
             /** Tags */
@@ -521,7 +587,10 @@ export interface components {
             ddl_time?: string | null;
             /** Description */
             description?: string | null;
-            /** Priority */
+            /**
+             * Priority
+             * @description 1 is highest. Defaults to 4.
+             */
             priority?: number | null;
             recurrence?: components["schemas"]["Recurrence"] | null;
             /** Tags */
@@ -537,12 +606,18 @@ export interface components {
         TaskOut: {
             /** Completed At */
             completed_at: string | null;
+            /** Days To End */
+            days_to_end: number | null;
+            /** Days To Start */
+            days_to_start: number | null;
             /** Ddl Date */
             ddl_date: string | null;
             /** Ddl Time */
             ddl_time: string | null;
             /** Description */
             description: string | null;
+            /** Finished */
+            finished: boolean;
             /** Id */
             id: number;
             /**
@@ -550,6 +625,8 @@ export interface components {
              * @enum {string}
              */
             kind: "task";
+            /** Overdue */
+            overdue: boolean;
             /** Priority */
             priority: number;
             /** Recurrence Id */
@@ -585,6 +662,13 @@ export interface components {
             target_time?: string | null;
             /** Title */
             title?: string | null;
+        };
+        /** UnitCount */
+        UnitCount: {
+            /** Count */
+            count: number;
+            /** Name */
+            name: string;
         };
         /** UserIn */
         UserIn: {
@@ -625,6 +709,8 @@ export interface components {
             completed_count: number;
             /** Completed Tasks */
             completed_tasks: components["schemas"]["TaskOut"][];
+            /** Completion Rate */
+            completion_rate: number;
             /** Unfinished Count */
             unfinished_count: number;
             /** Unfinished Tasks */
@@ -818,6 +904,7 @@ export interface operations {
                 start: string;
                 end: string;
                 tag?: string | null;
+                order?: ("date" | "newest") | null;
             };
             header?: never;
             path?: never;
@@ -1169,6 +1256,38 @@ export interface operations {
             };
         };
     };
+    get_daily_agenda: {
+        parameters: {
+            query: {
+                start: string;
+                end: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DayAgendaOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_monthly_overview: {
         parameters: {
             query: {
@@ -1306,7 +1425,8 @@ export interface operations {
                 days?: number | null;
                 by?: ("begin" | "deadline") | null;
                 include_undated?: boolean | null;
-                order?: ("date" | "priority") | null;
+                status?: ("todo" | "completed") | null;
+                order?: ("date" | "priority" | "completion") | null;
             };
             header?: never;
             path?: never;
@@ -1460,6 +1580,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_units: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnitCount"][];
                 };
             };
         };

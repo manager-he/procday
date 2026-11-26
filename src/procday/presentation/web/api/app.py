@@ -12,6 +12,7 @@ from starlette.types import Scope
 from procday.domain.errors import ConflictError, InvalidInputError, NotFoundError, ProcdayError
 from procday.presentation.web.api.routes import router
 from procday.service.interface import ServiceInterface
+from procday.service.timing import TimedService
 
 # Most specific first; any other ProcdayError is a plain 400.
 _STATUS = ((NotFoundError, 404), (ConflictError, 409), (InvalidInputError, 422), (ProcdayError, 400))
@@ -38,9 +39,10 @@ class FrontendFiles(StaticFiles):
 
 def create_app(service: Optional[ServiceInterface], frontend_dir: Optional[Path] = None) -> FastAPI:
     """The API under /api. If `frontend_dir` holds a built frontend (an index.html), it is served at /.
-    `service` may be None only to read the OpenAPI schema; requests then fail."""
+    `service` may be None only to read the OpenAPI schema; requests then fail.
+    Items come back with day counts, so the service is wrapped in TimedService."""
     app = FastAPI(title="ProcDay", version="0.1.0")
-    app.state.service = service
+    app.state.service = TimedService(service) if service is not None else None
     app.add_exception_handler(ProcdayError, _procday_error)
     app.include_router(router)
     if frontend_dir is not None and (frontend_dir / "index.html").is_file():

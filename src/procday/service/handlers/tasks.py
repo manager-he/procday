@@ -55,7 +55,7 @@ def list_window(filters: Mapping[str, Any], today: date) -> tuple[date, date]:
 
 class TaskHandler(ItemHandler[Task]):
     """List filters: start/end or days (from today, default today only), by="begin"|"deadline",
-    include_undated, order="date"|"priority". Recurring occurrences in the window are created first.
+    include_undated, status="todo"|"completed", order="date"|"priority"|"completion" (latest completed first). Recurring occurrences in the window are created first.
     """
 
     topic = TASK
@@ -94,8 +94,11 @@ class TaskHandler(ItemHandler[Task]):
         start, end = list_window(filters, self._clock.today())
         deadline = filters.get("by") == "deadline"
         on = "end" if deadline else "begin"
+        statuses = (filters["status"],) if "status" in filters else None
         self._series.materialize(uow, TASK, request.user_id, start, end)
-        tasks = uow.items.find(ItemQuery(TASK, request.user_id, start=start, end=end, on=on))
+        tasks = uow.items.find(ItemQuery(TASK, request.user_id, start=start, end=end, on=on, statuses=statuses))
         if filters.get("include_undated", False):
-            tasks += uow.items.find(ItemQuery(TASK, request.user_id, on=on, dated=False))
+            tasks += uow.items.find(ItemQuery(TASK, request.user_id, on=on, dated=False, statuses=statuses))
+        if filters.get("order") == "completion":
+            return sorted(tasks, key=lambda task: task.completed_at or datetime.min, reverse=True)
         return order_tasks(tasks, filters.get("order") == "priority", deadline=deadline)

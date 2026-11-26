@@ -12,14 +12,19 @@ from typing import Annotated, Any, List, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, PlainSerializer
 
-from procday.domain.recurrence import RecurrenceRule
+from procday.domain.item import (
+    DEFAULT_PRIORITY, EVENT_STATUSES, RECORD_CLASS_DEFAULT, REMINDER_STATUSES, TASK_STATUSES,
+)
+from procday.domain.recurrence import RECURRENCE_FREQUENCIES, RecurrenceRule
 
 # Record values are exact decimals in the service and plain JSON numbers on the wire.
 Number = Annotated[Decimal, PlainSerializer(float, return_type=float, when_used="json")]
 
-TaskStatus = Literal["todo", "completed"]
-EventStatus = Literal["todo", "in progress", "completed", "missed"]
-ReminderStatus = Literal["todo", "completed"]
+# Choices come from the domain, so the contract cannot drift from it.
+TaskStatus = Literal[*TASK_STATUSES]
+EventStatus = Literal[*EVENT_STATUSES]
+ReminderStatus = Literal[*REMINDER_STATUSES]
+Frequency = Literal[*RECURRENCE_FREQUENCIES]
 
 
 class In(BaseModel):
@@ -38,6 +43,21 @@ class Out(BaseModel):
     model_config = ConfigDict(from_attributes=True, json_schema_serialization_defaults_required=True)
 
 
+# Timing, read from items decorated by procday.service.timing.Timed. Days are counted from today:
+# negative is past, 0 is today.
+class StartDays(Out):
+    days_to_start: Optional[int]
+
+
+class EndDays(Out):
+    days_to_end: Optional[int]
+
+
+class Progress(Out):
+    finished: bool  # completed or missed
+    overdue: bool  # unfinished, and its end date (or else start date) is before today
+
+
 # Users.
 class UserIn(In):
     name: str
@@ -54,8 +74,8 @@ class UserOut(Out):
 
 # Recurrence (create only, tasks and events).
 class Recurrence(In):
-    frequency: Literal["daily", "weekly", "monthly", "yearly"] = "weekly"
-    interval: int = 1
+    frequency: Frequency = RecurrenceRule.frequency
+    interval: int = RecurrenceRule.interval
     end_date: Optional[date] = None
     max_occurrences: Optional[int] = None
 
@@ -72,7 +92,7 @@ class TaskCreate(In):
     ddl_date: Optional[date] = None
     ddl_time: Optional[time] = None
     tags: Optional[List[str]] = None
-    priority: Optional[int] = None
+    priority: Optional[int] = Field(None, description=f"1 is highest. Defaults to {DEFAULT_PRIORITY}.")
     recurrence: Optional[Recurrence] = None
 
 
@@ -88,7 +108,7 @@ class TaskUpdate(In):
     priority: Optional[int] = None
 
 
-class TaskOut(Out):
+class TaskOut(StartDays, EndDays, Progress):
     kind: Literal["task"] = "task"
     id: int
     title: str
@@ -131,7 +151,7 @@ class EventUpdate(In):
     link: Optional[str] = None
 
 
-class EventOut(Out):
+class EventOut(StartDays, EndDays, Progress):
     kind: Literal["event"] = "event"
     id: int
     title: str
@@ -165,7 +185,7 @@ class ReminderUpdate(In):
     tags: Optional[List[str]] = None
 
 
-class ReminderOut(Out):
+class ReminderOut(StartDays, Progress):
     kind: Literal["reminder"] = "reminder"
     id: int
     title: str
@@ -182,8 +202,8 @@ class RecordCreate(In):
     value: Decimal
     unit: str
     description: Optional[str] = None
-    record_date: Optional[date] = None
-    record_class: Optional[str] = None
+    record_date: Optional[date] = Field(None, description="Defaults to the service's today.")
+    record_class: Optional[str] = Field(None, description=f"Defaults to {RECORD_CLASS_DEFAULT!r}.")
     tags: Optional[List[str]] = None
 
 
@@ -197,7 +217,7 @@ class RecordUpdate(In):
     tags: Optional[List[str]] = None
 
 
-class RecordOut(Out):
+class RecordOut(StartDays):
     kind: Literal["record"] = "record"
     id: int
     title: str
@@ -214,11 +234,17 @@ class RecordOut(Out):
 AgendaEntry = Annotated[Union[TaskOut, EventOut], Field(discriminator="kind")]
 
 
+class DayAgendaOut(Out):
+    day: date
+    entries: List[AgendaEntry]
+
+
 class WeeklySummaryOut(Out):
     week_start: date
     week_end: date
     completed_count: int
     unfinished_count: int
+    completion_rate: float  # 0 to 1
     completed_tasks: List[TaskOut]
     unfinished_tasks: List[TaskOut]
 
@@ -238,6 +264,11 @@ class MonthlyOverviewOut(Out):
 
 
 class TagCount(BaseModel):
+    name: str
+    count: int
+
+
+class UnitCount(BaseModel):
     name: str
     count: int
 

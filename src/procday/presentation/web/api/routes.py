@@ -7,14 +7,14 @@ from typing import Annotated, Any, List, Literal, Optional
 from fastapi import APIRouter, Depends, Request, status
 
 from procday.domain.errors import NotFoundError
-from procday.domain.item import Task
 from procday.domain.kinds import ALL_KINDS, EVENT, RECORD, REMINDER, TASK, ItemKind
 from procday.service.interface import ServiceInterface
-from procday.service.topics import AGENDA, MONTHLY_OVERVIEW, TAGS, WEEKLY_SUMMARY
+from procday.service.requests import EVENT_MATCHES, RECORD_ORDERS, TASK_LIST_BY, TASK_ORDERS
+from procday.service.topics import AGENDA, DAILY_AGENDA, MONTHLY_OVERVIEW, TAGS, UNITS, WEEKLY_SUMMARY
 from procday.presentation.web.api.schemas import (
-    AgendaEntry, EventCreate, EventOut, EventUpdate, In, MonthlyOverviewOut, Out, RecordCreate, RecordOut,
-    RecordUpdate, ReminderCreate, ReminderOut, ReminderUpdate, TagCount, TagRename, TagRenameOut, TaskCreate,
-    TaskOut, TaskUpdate, UserIn, UserOut, WeeklySummaryOut,
+    AgendaEntry, DayAgendaOut, EventCreate, EventOut, EventUpdate, In, MonthlyOverviewOut, Out, RecordCreate,
+    RecordOut, RecordUpdate, ReminderCreate, ReminderOut, ReminderUpdate, TagCount, TagRename, TagRenameOut,
+    TaskCreate, TaskOut, TaskStatus, TaskUpdate, UnitCount, UserIn, UserOut, WeeklySummaryOut,
 )
 
 
@@ -76,16 +76,17 @@ _item_routes(RECORD, "records", RecordCreate, RecordUpdate, RecordOut)
 # Lists: each kind has its own filters.
 @router.get("/tasks", tags=["tasks"], operation_id="list_tasks")
 def list_tasks(service: ServiceDep, start: Optional[date] = None, end: Optional[date] = None,
-               days: Optional[int] = None, by: Optional[Literal["begin", "deadline"]] = None,
-               include_undated: Optional[bool] = None,
-               order: Optional[Literal["date", "priority"]] = None) -> List[TaskOut]:
-    filters = _given(start=start, end=end, days=days, by=by, include_undated=include_undated, order=order)
+               days: Optional[int] = None, by: Optional[Literal[*TASK_LIST_BY]] = None,
+               include_undated: Optional[bool] = None, status: Optional[TaskStatus] = None,
+               order: Optional[Literal[*TASK_ORDERS]] = None) -> List[TaskOut]:
+    filters = _given(start=start, end=end, days=days, by=by, include_undated=include_undated, status=status,
+                     order=order)
     return [TaskOut.model_validate(task) for task in service.list(TASK, **filters)]
 
 
 @router.get("/events", tags=["events"], operation_id="list_events")
 def list_events(service: ServiceDep, start: Optional[date] = None, end: Optional[date] = None,
-                match: Optional[Literal["starting", "spanning"]] = None) -> List[EventOut]:
+                match: Optional[Literal[*EVENT_MATCHES]] = None) -> List[EventOut]:
     filters = _given(start=start, end=end, match=match)
     return [EventOut.model_validate(event) for event in service.list(EVENT, **filters)]
 
@@ -98,16 +99,29 @@ def list_reminders(service: ServiceDep, include_finished: Optional[bool] = None,
 
 
 @router.get("/records", tags=["records"], operation_id="list_records")
-def list_records(service: ServiceDep, start: date, end: date, tag: Optional[str] = None) -> List[RecordOut]:
-    filters = _given(start=start, end=end, tag=tag)
+def list_records(service: ServiceDep, start: date, end: date, tag: Optional[str] = None,
+                 order: Optional[Literal[*RECORD_ORDERS]] = None) -> List[RecordOut]:
+    filters = _given(start=start, end=end, tag=tag, order=order)
     return [RecordOut.model_validate(record) for record in service.list(RECORD, **filters)]
 
 
-# Reports.
+# Reports. Agenda entries are Timed tasks and events; `item_kind` picks the output shape.
+_ENTRY_OUT: dict[str, type[Out]] = {TASK.name: TaskOut, EVENT.name: EventOut}
+
+
+def _entry(item: Any) -> Out:
+    return _ENTRY_OUT[item.item_kind.name].model_validate(item)
+
+
 @router.get("/reports/agenda", tags=["reports"], operation_id="get_agenda")
 def agenda(service: ServiceDep, start: date, end: date) -> List[AgendaEntry]:
-    entries = service.report(AGENDA, start=start, end=end)
-    return [TaskOut.model_validate(e) if isinstance(e, Task) else EventOut.model_validate(e) for e in entries]
+    return [_entry(item) for item in service.report(AGENDA, start=start, end=end)]
+
+
+@router.get("/reports/daily-agenda", tags=["reports"], operation_id="get_daily_agenda")
+def daily_agenda(service: ServiceDep, start: date, end: date) -> List[DayAgendaOut]:
+    days = service.report(DAILY_AGENDA, start=start, end=end)
+    return [DayAgendaOut(day=d.day, entries=[_entry(item) for item in d.entries]) for d in days]
 
 
 @router.get("/reports/weekly-summary", tags=["reports"], operation_id="get_weekly_summary")
@@ -126,9 +140,14 @@ _KIND_BY_LABEL = {kind.label: kind for kind in ALL_KINDS}
 
 @router.get("/tags", tags=["tags"], operation_id="list_tags")
 def list_tags(service: ServiceDep,
-              kind: Optional[Literal["task", "event", "reminder", "record"]] = None) -> List[TagCount]:
+              kind: Optional[Literal[*_KIND_BY_LABEL]] = None) -> List[TagCount]:
     counts = service.report(TAGS, **_given(kind=_KIND_BY_LABEL.get(kind) if kind else None))
     return [TagCount(name=name, count=count) for name, count in counts]
+
+
+@router.get("/units", tags=["records"], operation_id="list_units")
+def list_units(service: ServiceDep) -> List[UnitCount]:
+    return [UnitCount(name=name, count=count) for name, count in service.report(UNITS)]
 
 
 @router.patch("/tags/{name}", tags=["tags"], operation_id="rename_tag")

@@ -1,6 +1,42 @@
 {
   "components": {
     "schemas": {
+      "DayAgendaOut": {
+        "properties": {
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "entries": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "event": "#/components/schemas/EventOut",
+                  "task": "#/components/schemas/TaskOut"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/TaskOut"
+                },
+                {
+                  "$ref": "#/components/schemas/EventOut"
+                }
+              ]
+            },
+            "title": "Entries",
+            "type": "array"
+          }
+        },
+        "required": [
+          "day",
+          "entries"
+        ],
+        "title": "DayAgendaOut",
+        "type": "object"
+      },
       "EventCreate": {
         "additionalProperties": false,
         "properties": {
@@ -146,6 +182,28 @@
             ],
             "title": "Begin Time"
           },
+          "days_to_end": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Days To End"
+          },
+          "days_to_start": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Days To Start"
+          },
           "description": {
             "anyOf": [
               {
@@ -181,6 +239,10 @@
             ],
             "title": "End Time"
           },
+          "finished": {
+            "title": "Finished",
+            "type": "boolean"
+          },
           "id": {
             "title": "Id",
             "type": "integer"
@@ -213,6 +275,10 @@
             ],
             "title": "Location"
           },
+          "overdue": {
+            "title": "Overdue",
+            "type": "boolean"
+          },
           "recurrence_id": {
             "anyOf": [
               {
@@ -241,6 +307,10 @@
           }
         },
         "required": [
+          "finished",
+          "overdue",
+          "days_to_end",
+          "days_to_start",
           "kind",
           "id",
           "title",
@@ -459,6 +529,7 @@
                 "type": "null"
               }
             ],
+            "description": "Defaults to 'daily record'.",
             "title": "Record Class"
           },
           "record_date": {
@@ -471,6 +542,7 @@
                 "type": "null"
               }
             ],
+            "description": "Defaults to the service's today.",
             "title": "Record Date"
           },
           "tags": {
@@ -517,6 +589,17 @@
       },
       "RecordOut": {
         "properties": {
+          "days_to_start": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Days To Start"
+          },
           "description": {
             "anyOf": [
               {
@@ -575,6 +658,7 @@
           }
         },
         "required": [
+          "days_to_start",
           "kind",
           "id",
           "title",
@@ -814,6 +898,17 @@
             ],
             "title": "Begin Time"
           },
+          "days_to_start": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Days To Start"
+          },
           "description": {
             "anyOf": [
               {
@@ -825,6 +920,10 @@
             ],
             "title": "Description"
           },
+          "finished": {
+            "title": "Finished",
+            "type": "boolean"
+          },
           "id": {
             "title": "Id",
             "type": "integer"
@@ -834,6 +933,10 @@
             "default": "reminder",
             "title": "Kind",
             "type": "string"
+          },
+          "overdue": {
+            "title": "Overdue",
+            "type": "boolean"
           },
           "status": {
             "title": "Status",
@@ -852,6 +955,9 @@
           }
         },
         "required": [
+          "finished",
+          "overdue",
+          "days_to_start",
           "kind",
           "id",
           "title",
@@ -1066,6 +1172,7 @@
                 "type": "null"
               }
             ],
+            "description": "1 is highest. Defaults to 4.",
             "title": "Priority"
           },
           "recurrence": {
@@ -1141,6 +1248,28 @@
             ],
             "title": "Completed At"
           },
+          "days_to_end": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Days To End"
+          },
+          "days_to_start": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Days To Start"
+          },
           "ddl_date": {
             "anyOf": [
               {
@@ -1176,6 +1305,10 @@
             ],
             "title": "Description"
           },
+          "finished": {
+            "title": "Finished",
+            "type": "boolean"
+          },
           "id": {
             "title": "Id",
             "type": "integer"
@@ -1185,6 +1318,10 @@
             "default": "task",
             "title": "Kind",
             "type": "string"
+          },
+          "overdue": {
+            "title": "Overdue",
+            "type": "boolean"
           },
           "priority": {
             "title": "Priority",
@@ -1242,6 +1379,10 @@
           }
         },
         "required": [
+          "finished",
+          "overdue",
+          "days_to_end",
+          "days_to_start",
           "kind",
           "id",
           "title",
@@ -1376,6 +1517,24 @@
         "title": "TaskUpdate",
         "type": "object"
       },
+      "UnitCount": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "count"
+        ],
+        "title": "UnitCount",
+        "type": "object"
+      },
       "UserIn": {
         "additionalProperties": false,
         "properties": {
@@ -1507,6 +1666,10 @@
             "title": "Completed Tasks",
             "type": "array"
           },
+          "completion_rate": {
+            "title": "Completion Rate",
+            "type": "number"
+          },
           "unfinished_count": {
             "title": "Unfinished Count",
             "type": "integer"
@@ -1534,6 +1697,7 @@
           "week_end",
           "completed_count",
           "unfinished_count",
+          "completion_rate",
           "completed_tasks",
           "unfinished_tasks"
         ],
@@ -1848,6 +2012,26 @@
                 }
               ],
               "title": "Tag"
+            }
+          },
+          {
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "date",
+                    "newest"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Order"
             }
           }
         ],
@@ -2365,6 +2549,63 @@
         ]
       }
     },
+    "/api/reports/daily-agenda": {
+      "get": {
+        "operationId": "get_daily_agenda",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "start",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "end",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DayAgendaOut"
+                  },
+                  "title": "Response Get Daily Agenda",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Daily Agenda",
+        "tags": [
+          "reports"
+        ]
+      }
+    },
     "/api/reports/monthly-overview": {
       "get": {
         "operationId": "get_monthly_overview",
@@ -2669,6 +2910,26 @@
           },
           {
             "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "todo",
+                    "completed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
             "name": "order",
             "required": false,
             "schema": {
@@ -2676,7 +2937,8 @@
                 {
                   "enum": [
                     "date",
-                    "priority"
+                    "priority",
+                    "completion"
                   ],
                   "type": "string"
                 },
@@ -2888,6 +3150,31 @@
         "summary": "Update Item",
         "tags": [
           "tasks"
+        ]
+      }
+    },
+    "/api/units": {
+      "get": {
+        "operationId": "list_units",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/UnitCount"
+                  },
+                  "title": "Response List Units",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Units",
+        "tags": [
+          "records"
         ]
       }
     },

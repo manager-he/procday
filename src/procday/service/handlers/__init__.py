@@ -4,13 +4,21 @@ from procday.service.handlers.base import CompositeHandler, Handler, ItemHandler
 from procday.service.handlers.events import EventHandler
 from procday.service.handlers.records import RecordHandler
 from procday.service.handlers.reminders import ReminderHandler
-from procday.service.handlers.reports import AgendaHandler, MonthlyOverviewHandler, TagHandler, WeeklySummaryHandler
+from procday.service.handlers.reports import (
+    AgendaHandler,
+    DailyAgendaHandler,
+    MonthlyOverviewHandler,
+    TagHandler,
+    UnitsHandler,
+    WeeklySummaryHandler,
+)
 from procday.service.handlers.series import Series
 from procday.service.handlers.tasks import TaskHandler
 
 __all__ = [
     "AgendaHandler",
     "CompositeHandler",
+    "DailyAgendaHandler",
     "EventHandler",
     "Handler",
     "ItemHandler",
@@ -21,5 +29,6 @@ __all__ = [
     "Series",
     "TagHandler",
     "TaskHandler",
+    "UnitsHandler",
     "WeeklySummaryHandler",
 ]

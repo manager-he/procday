@@ -62,6 +62,8 @@ scripts/export_openapi.py     # writes web/openapi.json
 * **The service decides everything.** Input models only convert JSON into Python types (`date`, `time`, `Decimal`, `RecurrenceRule`) and reject unknown fields. Required fields, ranges, status rules, tag normalization, and recurrence behavior are all checked by the service's request builder.
 * **Only what the client sent is passed on.** `In.to_service()` keeps just the fields present in the request body, and list endpoints drop query parameters that were not given. The service therefore applies its own defaults, and the update rule carries over unchanged: on `PATCH`, a field left out keeps its value and a field sent as `null` is cleared.
 * **Outputs are read from domain objects.** Output models (`TaskOut`, `EventOut`, …) are built with `model_validate(domain_object)`. They never include `user_id`.
+* **Day counts come from the service.** `create_app` wraps the service in `TimedService`, so every item arrives decorated with `days_to_start`, `days_to_end`, `finished`, and `overdue`, computed by the service from its own clock. The web layer only copies them out.
+* **Choices come from the domain.** Status values, recurrence frequencies, and list choices are built from the domain and service constants, so the contract cannot drift from them.
 * **Errors are mapped in one place** (`app.py`).
 * **Endpoints are plain `def`**, because the service and SQLAlchemy are synchronous; FastAPI runs them in a thread pool.
 
@@ -74,6 +76,8 @@ scripts/export_openapi.py     # writes web/openapi.json
 | Timestamps | ISO 8601 (`completed_at`) |
 | Record values | JSON numbers (exact `Decimal` inside the service) |
 | Item type | every item has `kind`: `task`, `event`, `reminder`, or `record` |
+| Day counts | `days_to_start` (tasks, events, reminders, records) and `days_to_end` (tasks, events): days from today, negative in the past, `null` when the date is not set |
+| Progress | `finished` (completed or missed) and `overdue` (unfinished and the end date, or else the start date, has passed) on tasks, events, and reminders |
 | Record date | `record_date` (stored as the item's `begin_date`) |
 
 ## Errors
@@ -126,12 +130,12 @@ List filters (query parameters):
 
 | Kind | Parameters | Default |
 |---|---|---|
-| tasks | `start`, `end` or `days` (from today, at most 365); `by` = `begin` \| `deadline`; `include_undated`; `order` = `date` \| `priority` | today only |
-| events | `start`, `end`; `match` = `starting` \| `spanning` | today only |
-| reminders | `include_finished`, `tag` | unfinished only |
-| records | `start`*, `end`*, `tag` | |
+| tasks | `start`, `end` or `days` (from today, at most 365); `by` = `begin` \| `deadline`; `include_undated`; `status` = `todo` \| `completed`; `order` = `date` \| `priority` \| `completion` (latest completed first) | today only, by date and time, undated last |
+| events | `start`, `end`; `match` = `starting` \| `spanning` | today only, by date and time |
+| reminders | `include_finished`, `tag` | unfinished only; open first, then by date and time, undated last |
+| records | `start`*, `end`*, `tag`, `order` = `date` \| `newest` | oldest first |
 
-Date windows for tasks, events, and the agenda are at most 366 days.
+Date windows for tasks, events, and the agendas are at most 366 days.
 
 Recurring tasks and events behave as in the service:
 
@@ -145,8 +149,9 @@ Recurring tasks and events behave as in the service:
 
 | Method | Path | Parameters | Result |
 |---|---|---|---|
-| GET | `/reports/agenda` | `start`*, `end`* | tasks and events in the window, told apart by `kind` |
-| GET | `/reports/weekly-summary` | `reference_date` (default today) | `week_start`, `week_end`, `completed_count`, `unfinished_count`, `completed_tasks`, `unfinished_tasks` |
+| GET | `/reports/agenda` | `start`*, `end`* | tasks and events in the window by date and time, told apart by `kind` |
+| GET | `/reports/daily-agenda` | `start`*, `end`* | `[{day, entries}]` for every day of the window; events appear on each day they run |
+| GET | `/reports/weekly-summary` | `reference_date` (default today) | `week_start`, `week_end`, `completed_count`, `unfinished_count`, `completion_rate` (0–1), `completed_tasks`, `unfinished_tasks` |
 | GET | `/reports/monthly-overview` | `year`*, `month`* | `month_start`, `record_count`, `totals_by_unit` (unit → number), `tag_totals` (`tag`, `unit`, `total`, `count`) |
 
 ### Tags
@@ -155,6 +160,12 @@ Recurring tasks and events behave as in the service:
 |---|---|---|---|
 | GET | `/tags` | `kind` = `task` \| `event` \| `reminder` \| `record` (default all kinds) | `[{name, count}]` |
 | PATCH | `/tags/{name}` | body `{new_name}` | `{renamed}`: how many items carried the tag |
+
+### Units
+
+| Method | Path | Input | Result |
+|---|---|---|---|
+| GET | `/units` | | `[{name, count}]`: record units, most used first |
 
 ## Changing the API
 

@@ -128,3 +128,36 @@ def test_client_side_routes_get_index_but_missing_files_and_api_do_not(service, 
     assert client.get("/assets/missing.js").status_code == 404
     assert client.get("/api/nothing").status_code == 404
     assert client.get("/api").status_code == 404
+
+
+def test_items_carry_day_counts_and_progress(client):
+    yesterday = (date.today() - timedelta(days=1)).isoformat()
+    soon = (date.today() + timedelta(days=3)).isoformat()
+    task = client.post("/api/tasks", json={"title": "t", "target_date": TODAY, "ddl_date": soon}).json()
+    assert (task["days_to_start"], task["days_to_end"], task["overdue"], task["finished"]) == (0, 3, False, False)
+    late = client.post("/api/reminders", json={"title": "r", "begin_date": yesterday}).json()
+    assert late["days_to_start"] == -1 and late["overdue"] is True and "days_to_end" not in late
+    event = client.post("/api/events", json={"title": "e", "begin_date": yesterday}).json()
+    assert client.patch(f"/api/events/{event['id']}", json={"status": "missed"}).json()["finished"] is True
+    record = client.post("/api/records", json={"title": "c", "value": 1, "unit": "USD"}).json()
+    assert record["days_to_start"] == 0 and "overdue" not in record
+
+
+def test_daily_agenda_and_units(client):
+    end = (date.today() + timedelta(days=2)).isoformat()
+    client.post("/api/events", json={"title": "Trip", "begin_date": TODAY, "end_date": end})
+    days = client.get("/api/reports/daily-agenda", params={"start": TODAY, "end": end}).json()
+    assert [len(d["entries"]) for d in days] == [1, 1, 1] and days[1]["entries"][0]["kind"] == "event"
+    client.post("/api/records", json={"title": "c", "value": 1, "unit": "USD"})
+    assert client.get("/api/units").json() == [{"name": "USD", "count": 1}]
+
+
+def test_task_status_filter_and_orders(client):
+    done = client.post("/api/tasks", json={"title": "done", "target_date": TODAY}).json()
+    client.post("/api/tasks", json={"title": "open", "target_date": TODAY})
+    client.patch(f"/api/tasks/{done['id']}", json={"status": "completed"})
+    listed = client.get("/api/tasks", params={"status": "completed", "order": "completion"}).json()
+    assert [t["title"] for t in listed] == ["done"]
+    assert client.get("/api/tasks", params={"order": "newest"}).status_code == 422
+    summary = client.get("/api/reports/weekly-summary").json()
+    assert summary["completion_rate"] == 0.5

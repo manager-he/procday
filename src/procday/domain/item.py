@@ -9,7 +9,9 @@ from typing import Optional, List
 TASK_STATUSES = ("todo", "completed")
 EVENT_STATUSES = ("todo", "in progress", "completed", "missed")
 REMINDER_STATUSES = ("todo", "completed")
-UNFINISHED_STATUSES = ("todo", "in progress", "missed")
+# Finished items need nothing more: done, or (events) missed. Every other status is unfinished.
+FINISHED_STATUSES = ("completed", "missed")
+UNFINISHED_STATUSES = ("todo", "in progress")
 # A deleted occurrence of a recurring series is kept with this status so the series does not recreate it.
 # It is not a status callers can set, and cancelled items are hidden from gets, lists, and reports.
 CANCELLED = "cancelled"
