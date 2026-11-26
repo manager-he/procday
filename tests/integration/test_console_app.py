@@ -72,7 +72,7 @@ def test_reminder_add_finish_and_reopen_flow(app_service):
 
 
 def test_dev_data_exercises_all_domain_areas(app_service):
-    from procday.presentation.console.dev_data import build_sample_data
+    from procday.dev_data import build_sample_data
     from datetime import date
 
     build_sample_data(app_service, date.today())

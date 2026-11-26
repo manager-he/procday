@@ -18,13 +18,20 @@ from procday.domain.errors import InvalidInputError
 from procday.domain.item import EVENT_STATUSES, RECORD_CLASS_DEFAULT, REMINDER_STATUSES, TASK_STATUSES
 from procday.domain.kinds import EVENT, RECORD, REMINDER, TASK, ItemKind, Topic
 from procday.domain.recurrence import RECURRENCE_FREQUENCIES, RecurrenceRule
-from procday.service.topics import AGENDA, MONTHLY_OVERVIEW, TAGS, WEEKLY_SUMMARY
+from procday.service.topics import AGENDA, DAILY_AGENDA, MONTHLY_OVERVIEW, TAGS, UNITS, WEEKLY_SUMMARY
 
 TAG_MAX_LENGTH = 30
 # Longest date window for task, event, and agenda lists: listing creates the recurring occurrences in
 # the window, so an unbounded window could write an unbounded number of rows.
 MAX_WINDOW_DAYS = 366
 _STATUSES = {TASK.name: TASK_STATUSES, EVENT.name: EVENT_STATUSES, REMINDER.name: REMINDER_STATUSES}
+
+# List choices. Task order: by date and time, by priority, or most recently completed first.
+TASK_LIST_BY = ("begin", "deadline")
+TASK_ORDERS = ("date", "priority", "completion")
+RECORD_ORDERS = ("date", "newest")
+EVENT_MATCHES = ("starting", "spanning")
+_ORDERS = {TASK.name: TASK_ORDERS, RECORD.name: RECORD_ORDERS}
 
 
 class Action(Enum):
@@ -71,7 +78,7 @@ SPECS: dict[tuple[str, Action], RequestSpec] = {
         TASK,
         _spec(f"{_TASK_FIELDS} recurrence", "title"),
         f"title status {_TASK_FIELDS}",
-        _spec("start end days by include_undated order"),
+        _spec("start end days by include_undated include_past_unfinished order status"),
     ),
     **_item_specs(
         EVENT,
@@ -82,17 +89,19 @@ SPECS: dict[tuple[str, Action], RequestSpec] = {
     **_item_specs(REMINDER, _spec(_REMINDER_FIELDS, "title"), f"title status {_REMINDER_FIELDS}",
                   _spec("include_finished tag")),
     **_item_specs(RECORD, _spec(_RECORD_FIELDS, "title value unit"), f"title value unit {_RECORD_FIELDS}",
-                  _spec("tag", "start end")),
+                  _spec("tag order", "start end")),
     (AGENDA.name, Action.REPORT): _spec(required="start end"),
+    (DAILY_AGENDA.name, Action.REPORT): _spec(required="start end"),
     (WEEKLY_SUMMARY.name, Action.REPORT): _spec("reference_date"),
     (MONTHLY_OVERVIEW.name, Action.REPORT): _spec(required="year month"),
     (TAGS.name, Action.REPORT): _spec("kind"),
+    (UNITS.name, Action.REPORT): _spec(),
     (TAGS.name, Action.UPDATE): _spec(required="old new"),
 }
 
 
 # Topics whose lists create recurring occurrences, so their date window is limited.
-_MATERIALIZING = (TASK, EVENT, AGENDA)
+_MATERIALIZING = (TASK, EVENT, AGENDA, DAILY_AGENDA)
 
 
 def spec_for(topic: Topic, action: Action) -> RequestSpec:
@@ -293,16 +302,19 @@ class RequestBuilder[T]:
         return self._put("days", _whole("days", days, 0, MAX_WINDOW_DAYS - 1))
 
     def set_by(self, by: str) -> "RequestBuilder[T]":
-        return self._put("by", _choice("by", by, ("begin", "deadline")))
+        return self._put("by", _choice("by", by, TASK_LIST_BY))
 
     def set_include_undated(self, include: bool) -> "RequestBuilder[T]":
         return self._put("include_undated", _flag("include_undated", include))
 
+    def set_include_past_unfinished(self, include: bool) -> "RequestBuilder[T]":
+        return self._put("include_past_unfinished", _flag("include_past_unfinished", include))
+
     def set_order(self, order: str) -> "RequestBuilder[T]":
-        return self._put("order", _choice("order", order, ("date", "priority")))
+        return self._put("order", _choice("order", order, _ORDERS.get(self._topic.name, ())))
 
     def set_match(self, match: str) -> "RequestBuilder[T]":
-        return self._put("match", _choice("match", match, ("starting", "spanning")))
+        return self._put("match", _choice("match", match, EVENT_MATCHES))
 
     def set_include_finished(self, include: bool) -> "RequestBuilder[T]":
         return self._put("include_finished", _flag("include_finished", include))

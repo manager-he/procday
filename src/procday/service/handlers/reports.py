@@ -1,24 +1,25 @@
-"""Report handlers: agenda, weekly task summary, monthly record overview, and tags.
+"""Report handlers: agenda, daily agenda, weekly task summary, monthly record overview, tags, and units.
 
-The agenda and the monthly overview are composites: they reuse the item handlers' list requests
+The agendas and the monthly overview are composites: they reuse the item handlers' list requests
 instead of querying storage themselves.
 """
 
 from calendar import monthrange
-from datetime import date, timedelta
+from collections import Counter
+from datetime import date, time, timedelta
 from decimal import Decimal
 from typing import Any, Dict, List, Sequence, Tuple
 
 from procday.domain.errors import InvalidInputError
 from procday.domain.item import UNFINISHED_STATUSES, Event, Recorder, Task
 from procday.domain.kinds import EVENT, RECORD, TASK
-from procday.domain.summary import RecorderOverview, TagTotal, WeeklySummary
+from procday.domain.summary import DayAgenda, RecorderOverview, TagTotal, WeeklySummary
 from procday.persistence.interface import ItemQuery, UnitOfWork
 from procday.service.clock import Clock
 from procday.service.handlers.base import CompositeHandler, Handler, ReportHandler
 from procday.service.handlers.series import anchor_of
 from procday.service.requests import Action, Request, RequestBuilder
-from procday.service.topics import AGENDA, MONTHLY_OVERVIEW, TAGS, WEEKLY_SUMMARY
+from procday.service.topics import AGENDA, DAILY_AGENDA, MONTHLY_OVERVIEW, TAGS, UNITS, WEEKLY_SUMMARY
 
 
 def build_weekly_summary(tasks: List[Task], reference_date: date) -> WeeklySummary:
@@ -64,8 +65,21 @@ def month_range(year: Any, month: Any) -> Tuple[date, date]:
     return first, date(year, month, monthrange(year, month)[1])
 
 
+def agenda_order(item: Task | Event) -> tuple:
+    """Agenda order: by date, then time of day (untimed first), then id."""
+    start = item.target_time if isinstance(item, Task) else item.begin_time
+    return (anchor_of(item), start or time.min, item.id)
+
+
+def covers(item: Task | Event, day: date) -> bool:
+    """A task sits on its target date; an event runs from its begin date to its end date (or begin date)."""
+    if isinstance(item, Task):
+        return item.target_date == day
+    return item.begin_date is not None and item.begin_date <= day <= (item.end_date or item.begin_date)
+
+
 class AgendaHandler(CompositeHandler[List[Task | Event]]):
-    """Tasks and events dated within start..end, by date: a task list plus an event list."""
+    """Tasks and events dated within start..end, by date and time: a task list plus an event list."""
 
     topic = AGENDA
 
@@ -78,7 +92,27 @@ class AgendaHandler(CompositeHandler[List[Task | Event]]):
 
     def _combine(self, request: Request, results: List[Any]) -> List[Task | Event]:
         tasks, events = results
-        return sorted(tasks + events, key=lambda item: (anchor_of(item), item.id))
+        return sorted(tasks + events, key=agenda_order)
+
+
+class DailyAgendaHandler(CompositeHandler[List[DayAgenda]]):
+    """Every day of start..end with its tasks and the events running on it (multi-day events appear on
+    each day they cover), by time: a task list plus a spanning event list."""
+
+    topic = DAILY_AGENDA
+
+    def _split(self, request: Request) -> Sequence[Request]:
+        start, end = request.values["start"], request.values["end"]
+        return [
+            RequestBuilder(TASK, Action.LIST, request.user_id).set_start(start).set_end(end).build(),
+            RequestBuilder(EVENT, Action.LIST, request.user_id).set_start(start).set_end(end).set_match("spanning").build(),
+        ]
+
+    def _combine(self, request: Request, results: List[Any]) -> List[DayAgenda]:
+        entries = sorted(results[0] + results[1], key=agenda_order)
+        start, end = request.values["start"], request.values["end"]
+        days = (start + timedelta(days=offset) for offset in range((end - start).days + 1))
+        return [DayAgenda(day, [item for item in entries if covers(item, day)]) for day in days]
 
 
 class MonthlyOverviewHandler(CompositeHandler[RecorderOverview]):
@@ -113,6 +147,16 @@ class WeeklySummaryHandler(ReportHandler[WeeklySummary]):
         ]
         unique = {task.id: task for query in queries for task in uow.items.find(query)}
         return build_weekly_summary(sorted(unique.values(), key=lambda task: task.id), reference_date)
+
+
+class UnitsHandler(ReportHandler[List[Tuple[str, int]]]):
+    """Record units with how many records use each, most used first."""
+
+    topic = UNITS
+
+    def _report(self, request: Request, uow: UnitOfWork) -> List[Tuple[str, int]]:
+        counts = Counter(record.unit for record in uow.items.find(ItemQuery(RECORD, request.user_id)))
+        return sorted(counts.items(), key=lambda pair: (-pair[1], pair[0]))
 
 
 class TagHandler(Handler[List[Tuple[str, int]]]):

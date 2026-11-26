@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Any, Dict, List, Mapping, Optional, cast
 
 from procday.domain.kinds import EVENT, RECORD, TASK, ItemKind, Topic
@@ -8,6 +9,7 @@ from procday.service.clock import Clock
 from procday.service.context import ServiceContext
 from procday.service.handlers import (
     AgendaHandler,
+    DailyAgendaHandler,
     EventHandler,
     Handler,
     MonthlyOverviewHandler,
@@ -16,6 +18,7 @@ from procday.service.handlers import (
     Series,
     TagHandler,
     TaskHandler,
+    UnitsHandler,
     WeeklySummaryHandler,
 )
 from procday.service.interface import ServiceInterface
@@ -39,6 +42,9 @@ class Service(ServiceInterface):
 
     def user(self) -> Optional[User]:
         return self._users.current()
+
+    def today(self) -> date:
+        return self._ctx.today()
 
     def set_up_user(self, name: str, email: Optional[str] = None, address: Optional[str] = None) -> User:
         return self._users.set_up(name, email, address)
@@ -83,8 +89,10 @@ def _wire_handlers(clock: Clock) -> Dict[str, Handler]:
     by_topic = {handler.topic.name: handler for handler in items}
     reports: List[Handler] = [
         AgendaHandler(children={TASK.name: by_topic[TASK.name], EVENT.name: by_topic[EVENT.name]}),
+        DailyAgendaHandler(children={TASK.name: by_topic[TASK.name], EVENT.name: by_topic[EVENT.name]}),
         MonthlyOverviewHandler(children={RECORD.name: by_topic[RECORD.name]}),
         WeeklySummaryHandler(clock),
         TagHandler(),
+        UnitsHandler(),
     ]
     return {**by_topic, **{handler.topic.name: handler for handler in reports}}

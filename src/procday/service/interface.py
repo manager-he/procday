@@ -5,7 +5,7 @@ acts for that user, so none of them takes a user id (storage still records it on
 
 Every call is about a typed topic, and the topic decides the result type:
     item kinds   TASK, EVENT, REMINDER, RECORD          (procday.domain.kinds)
-    reports      AGENDA, WEEKLY_SUMMARY, MONTHLY_OVERVIEW, TAGS   (procday.service.topics)
+    reports      AGENDA, DAILY_AGENDA, WEEKLY_SUMMARY, MONTHLY_OVERVIEW, TAGS, UNITS   (procday.service.topics)
 
 Fields, filters, and parameters are keyword arguments; each (topic, action) accepts its own names
 (see procday.service.requests.SPECS) and anything else raises InvalidInputError.
@@ -19,20 +19,28 @@ Item fields (create / update; * = required on create):
     RECORD    title*, value*, unit*, description, record_date (defaults to today), record_class, tags
 On update, a field left out keeps its value and a field passed as None is cleared.
 
-Item list filters:
-    TASK      start, end | days (from today; default today only), by = begin | deadline,
-              include_undated, order = date | priority
-    EVENT     start, end (default today), match = starting | spanning
-    REMINDER  include_finished, tag
-    RECORD    start*, end*, tag
+Item list filters, and the order lists come in:
+    TASK      start, end | days (from today; default today and the next 60 days), by = begin | deadline,
+              include_undated, include_past_unfinished (unfinished tasks dated before the window),
+              status = todo | completed,
+              order = date (default; undated last) | priority | completion (latest completed first)
+    EVENT     start, end (default today), match = starting | spanning; by date and time
+    REMINDER  include_finished, tag; open first, then by date and time, undated last
+    RECORD    start*, end*, tag, order = date (default, oldest first) | newest
 
 Report parameters:
-    AGENDA            start*, end*
+    AGENDA            start*, end*          tasks and events, by date and time
+    DAILY_AGENDA      start*, end*          one DayAgenda per day; events appear on every day they run
     WEEKLY_SUMMARY    reference_date (default today)
     MONTHLY_OVERVIEW  year*, month*
     TAGS              kind (an item kind; default all kinds)
+    UNITS             (none)                record units with use counts, most used first
 
-Listing tasks or events, and the agenda, first store any recurring occurrences the window calls for.
+Finished means status completed or missed (procday.domain.item.FINISHED_STATUSES).
+For day counts, overdue flags, and finished flags on every returned item, wrap the service in
+procday.service.timing.TimedService.
+
+Listing tasks or events, and the agendas, first store any recurring occurrences the window calls for.
 Their date window is at most 366 days (days at most 365). Deleting an occurrence of a recurring task
 or event marks it cancelled instead, so the series does not recreate it; cancelled items are hidden
 from get, list, update, and reports. Moving a recurring occurrence to another date returns a new
@@ -41,6 +49,7 @@ which becomes the series anchor.
 """
 
 from abc import ABC, abstractmethod
+from datetime import date
 from typing import Any, List, Optional
 
 from procday.domain.kinds import ItemKind
@@ -53,6 +62,11 @@ class ServiceInterface(ABC):
     @abstractmethod
     def user(self) -> Optional[User]:
         """The app's user, or None before first-launch setup."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def today(self) -> date:
+        """The service's current date; every "today" default is measured from it."""
         raise NotImplementedError
 
     @abstractmethod

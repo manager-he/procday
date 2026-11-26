@@ -8,15 +8,31 @@ authors = [
 ]
 requires-python = ">=3.14"
 dependencies = [
+    "fastapi>=0.165.0",
     "pymysql>=1.2.3",
     "pytest>=9.1.1",
     "pytest-mock>=3.17.0",
     "sqlalchemy>=2.1.5",
+    "uvicorn>=0.54.0",
 ]
 
 [project.scripts]
 procday = "procday.main:main"
+procday-web = "procday.presentation.web.server:main"
 
 [build-system]
 requires = ["uv_build>=0.12.17,<0.13.0"]
 build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.16.2",
+]
+
+[tool.uv.build-backend]
+# Frontend sources and Node files stay out of the package; only each frontend's built dist/ ships.
+source-exclude = ["**/frontends/*/node_modules"]
+wheel-exclude = ["**/frontends/*/node_modules", "**/frontends/*/src", "**/frontends/*/*.json", "**/frontends/*/*.ts"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

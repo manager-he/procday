@@ -43,4 +43,5 @@ class RecordHandler(ItemHandler[Recorder]):
     def _list(self, request: Request[Recorder], uow: UnitOfWork) -> List[Recorder]:
         values = request.values
         query = ItemQuery(RECORD, request.user_id, start=values["start"], end=values["end"], tag=values.get("tag"))
-        return sorted(uow.items.find(query), key=lambda record: (record.begin_date, record.id))
+        newest = values.get("order") == "newest"
+        return sorted(uow.items.find(query), key=lambda record: (record.begin_date, record.id), reverse=newest)

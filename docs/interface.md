@@ -81,7 +81,7 @@ The app is **single-user**. On start the console calls `user()`; on first launch
 Every call is about a typed **topic**, and the topic decides the result type:
 
 * Item kinds from [kinds](src/procday/domain/kinds.py): `TASK`, `EVENT`, `REMINDER`, `RECORD` (`get(TASK, 5)` is a `Task`).
-* Report topics from [topics](src/procday/service/topics.py): `AGENDA`, `WEEKLY_SUMMARY`, `MONTHLY_OVERVIEW`, `TAGS`.
+* Report topics from [topics](src/procday/service/topics.py): `AGENDA`, `DAILY_AGENDA`, `WEEKLY_SUMMARY`, `MONTHLY_OVERVIEW`, `TAGS`, `UNITS`.
 
 The console composition root is `src/procday/main.py`. The presentation package depends on `ServiceInterface` and does not import persistence or database modules. Normal mode uses a persistent SQLite file (`~/.procday/procday.db` by default); `--dev` uses isolated in-memory SQLite, a "Dev user" profile, and service-seeded sample data.
 
@@ -92,7 +92,7 @@ The console composition root is `src/procday/main.py`. The presentation package 
 3. `RequestBuilder.build()` checks the required parts (an item id when the action targets one item, required values) and returns a frozen `Request`.
 4. `Service` hands the request to the topic's handler in [handlers](src/procday/service/handlers/):
    * [ItemHandler](src/procday/service/handlers/base.py) subclasses per item kind: [TaskHandler](src/procday/service/handlers/tasks.py), [EventHandler](src/procday/service/handlers/events.py), [ReminderHandler](src/procday/service/handlers/reminders.py), [RecordHandler](src/procday/service/handlers/records.py). The base fixes the steps (load the user's item, apply, check item, store, after-update hook); subclasses fill in the hooks and their own listing. Handlers only enforce rules that span fields or need stored data, such as a reminder time needing a date or a record date that cannot be cleared.
-   * [ReportHandler](src/procday/service/handlers/base.py) subclasses ([reports](src/procday/service/handlers/reports.py)): `WeeklySummaryHandler`, and the `CompositeHandler`s `AgendaHandler` (a task list plus an event list) and `MonthlyOverviewHandler` (a record list, summed). A composite splits its request into child requests, runs them with the child item handlers, and combines the results.
+   * [ReportHandler](src/procday/service/handlers/base.py) subclasses ([reports](src/procday/service/handlers/reports.py)): `WeeklySummaryHandler`, `UnitsHandler`, and the `CompositeHandler`s `AgendaHandler` (a task list plus an event list), `DailyAgendaHandler` (a task list plus a spanning event list, split into days) and `MonthlyOverviewHandler` (a record list, summed). A composite splits its request into child requests, runs them with the child item handlers, and combines the results.
    * `TagHandler`: tag counts (report) and tag rename (update).
 
 ## Item operations
@@ -107,10 +107,10 @@ Accepted names (`*` = required on create):
 
 | Kind | Create / update fields | List filters |
 |---|---|---|
-| TASK | title\*, description, target_date, target_time, ddl_date, ddl_time, tags, priority (default 4), recurrence (create only), status (update only: todo, completed) | start, end or days (from today; default today only), by = begin or deadline, include_undated, order = date or priority |
+| TASK | title\*, description, target_date, target_time, ddl_date, ddl_time, tags, priority (default 4), recurrence (create only), status (update only: todo, completed) | start, end or days (from today; default today and the next 60 days), by = begin or deadline, include_undated, include_past_unfinished, status = todo or completed, order = date, priority, or completion |
 | EVENT | title\*, description, begin_date, begin_time, end_date, end_time, tags, location, link, recurrence (create only), status (update only: todo, in progress, completed, missed) | start, end (default today), match = starting or spanning |
 | REMINDER | title\*, description, begin_date, begin_time (needs a date), tags, status (update only: todo, completed) | include_finished, tag |
-| RECORD | title\*, value\* (finite `Decimal`), unit\*, description, record_date (default today), record_class (default `daily record`), tags | start\*, end\*, tag |
+| RECORD | title\*, value\* (finite `Decimal`), unit\*, description, record_date (default today), record_class (default `daily record`), tags | start\*, end\*, tag, order = date or newest |
 
 Anything else, including `id`, `user_id`, `recurrence_id`, and `completed_at`, raises `InvalidInputError`. For tasks, `completed_at` follows the status: set when it becomes completed, cleared otherwise.
 
@@ -118,10 +118,19 @@ Anything else, including `id`, `user_id`, `recurrence_id`, and `completed_at`, r
 
 `report(topic, **params) -> T`:
 
-* `report(AGENDA, start=, end=) -> List[Task | Event]`: Tasks and events dated within the inclusive range, sorted by (date, id).
+* `report(AGENDA, start=, end=) -> List[Task | Event]`: Tasks and events dated within the inclusive range, sorted by date, then time of day (untimed first), then id.
+* `report(DAILY_AGENDA, start=, end=) -> List[DayAgenda]`: One entry per day of the range with its tasks (on their target date) and the events running that day (multi-day events appear on each day), in agenda order.
 * `report(WEEKLY_SUMMARY, reference_date=today) -> WeeklySummary`: Tasks completed this week, and unfinished tasks starting or due this week (Monday to Sunday).
 * `report(MONTHLY_OVERVIEW, year=, month=) -> RecorderOverview`: Record count, totals per unit, and per-tag totals per unit for one calendar month. Untagged records use an empty tag name.
 * `report(TAGS, kind=None) -> List[Tuple[str, int]]`: Tags with item counts, optionally for one kind, most used first.
+* `report(UNITS) -> List[Tuple[str, int]]`: Record units with record counts, most used first.
+
+## Timing decorators
+
+[timing](src/procday/service/timing.py) adds "days from today" without changing items or the service:
+
+* `Timed(item, today)` decorates one item. Every item attribute reads through unchanged, and it adds `days_to_start` (task target date, event/reminder begin date, record date), `days_to_end` (task deadline, event end date), `finished` (status in `FINISHED_STATUSES`: completed or missed; records count as finished), `overdue` (unfinished and its end date, or else start date, is before today), and `item_kind`. Day counts are negative in the past and 0 today.
+* `TimedService(service)` decorates a service: the same `ServiceInterface` calls, with every item in a result, including items inside reports, returned as `Timed`, measured from `service.today()`. The web API uses it; the console uses the plain service.
 
 `rename_tag(old_name, new_name) -> int`: Rename a tag on every item of every kind (tags are shared across kinds); merges into `new_name` if it exists. Returns how many items carried the tag.
 
