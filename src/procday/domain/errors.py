@@ -15,3 +15,12 @@ class ConflictError(ProcdayError):
 
 class InvalidInputError(ProcdayError, ValueError):
     """The input was rejected, either before storage or by the database."""
+
+
+class ConfirmationRequired(ProcdayError):
+    """The request is sensitive and was held, not run; pass `token` to `confirm` to run it."""
+
+    def __init__(self, token: str, message: str) -> None:
+        super().__init__(message)
+        self.token = token
+        self.message = message

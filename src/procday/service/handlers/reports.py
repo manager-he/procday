@@ -8,7 +8,7 @@ from calendar import monthrange
 from collections import Counter
 from datetime import date, time, timedelta
 from decimal import Decimal
-from typing import Any, Dict, List, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from procday.domain.errors import InvalidInputError
 from procday.domain.item import UNFINISHED_STATUSES, Event, Recorder, Task
@@ -173,3 +173,13 @@ class TagHandler(Handler[List[Tuple[str, int]]]):
             old, new = request.values["old"], request.values["new"]
             return 0 if old == new else uow.tags.rename(request.user_id, old, new)
         raise InvalidInputError(f"cannot {request.action.value} {self.topic.label}")
+
+    def confirmation(self, request: Request, uow: UnitOfWork) -> Optional[str]:
+        """Renaming into a tag that already exists merges the two, which cannot be undone."""
+        if request.action is not Action.UPDATE:
+            return None
+        old, new = request.values["old"], request.values["new"]
+        counts = dict(uow.tags.counts(request.user_id))
+        if old == new or old not in counts or new not in counts:
+            return None
+        return f"Rename tag '{old}' into existing tag '{new}'? {counts[old]} items will move."

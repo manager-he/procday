@@ -18,9 +18,11 @@ def setup_logging(data_dir: Path = DATA_DIR) -> None:
     setup_applevel_logger(file_name=data_dir / "procday.log", console=False)
 
 
-def build_service(db_path: Optional[Path] = None, *, dev: bool = False, data_dir: Path = DATA_DIR) -> Service:
+def build_service(db_path: Optional[Path] = None, *, dev: bool = False, data_dir: Path = DATA_DIR,
+                  confirmations: bool = False) -> Service:
     """A service on the SQLite file `db_path` (default <data_dir>/procday.db), or in dev mode on a
-    fresh in-memory database with a "Dev user" profile and sample data for today."""
+    fresh in-memory database with a "Dev user" profile and sample data for today.
+    With `confirmations`, sensitive calls ask before they run (the console turns this on)."""
     if dev and db_path is not None:
         raise ValueError("a database path cannot be combined with dev mode")
     factory = PersistenceFactory()
@@ -30,7 +32,7 @@ def build_service(db_path: Optional[Path] = None, *, dev: bool = False, data_dir
         path = (db_path or data_dir / "procday.db").expanduser().resolve()
         path.parent.mkdir(parents=True, exist_ok=True)
         factory.config_db(f"sqlite:///{path}")
-    service = Service(factory, from_db=True)
+    service = Service(factory, from_db=True, confirmations=confirmations)
     if dev:
         service.set_up_user("Dev user")
         build_sample_data(service, date.today())

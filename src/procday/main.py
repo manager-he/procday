@@ -15,7 +15,7 @@ def main(argv=None) -> None:
         parser.error("--db cannot be combined with --dev")
 
     setup_logging()
-    service = build_service(args.db, dev=args.dev)
+    service = build_service(args.db, dev=args.dev, confirmations=True)
     get_logger(__name__).info("Starting ProcDay console")
     ConsoleApp(service, dev_mode=args.dev).run()
 

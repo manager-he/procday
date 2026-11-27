@@ -110,6 +110,19 @@
 
 * List records within a date range, optionally filtered by tag.
 
+# Confirmation
+
+## Confirm 01 Confirm sensitive operations
+
+* Ask the user to confirm before an operation that cannot be undone or changes more than the one item they picked:
+  * deleting a task, event, reminder, or record;
+  * renaming a tag into a tag that already exists (the two tags merge);
+  * editing a shared field (title, description, tags, priority, location, link) of a recurring task or event, which changes every item in the series.
+* The question says what will happen and how much it touches (e.g. "Rename tag 'food' into existing tag 'groceries'? 12 items will move.").
+* Nothing changes until the user confirms; declining or ignoring the question leaves everything as it was.
+* A confirmation can be used once and expires after a few minutes.
+* The service decides which operations need confirmation, so every front end asks the same questions.
+
 # Statistics
 
 ## Statistics 01 Weekly summary

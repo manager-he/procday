@@ -6,6 +6,7 @@ from procday.domain.user import User
 from procday.logging.logging import get_logger
 from procday.persistence.interface import UnitOfWorkFactory
 from procday.service.clock import Clock
+from procday.service.confirmation import Confirmations
 from procday.service.context import ServiceContext
 from procday.service.handlers import (
     AgendaHandler,
@@ -33,12 +34,15 @@ class Service(ServiceInterface):
     """Public entry point: every call becomes a request the director builds and the topic's handler runs,
     inside one unit of work per call."""
 
-    def __init__(self, repo_factory: UnitOfWorkFactory, from_db: bool = True, clock: Clock | None = None) -> None:
+    def __init__(self, repo_factory: UnitOfWorkFactory, from_db: bool = True, clock: Clock | None = None,
+                 confirmations: bool = False) -> None:
+        """With `confirmations`, sensitive requests raise ConfirmationRequired and wait for `confirm`."""
         self._ctx = ServiceContext(lambda: repo_factory.create_unit_of_work(from_db=from_db), clock)
         self._director = RequestDirector()
         self._users = UserService(self._ctx)
         self._handlers = _wire_handlers(self._ctx.clock)
-        logger.info(f"Initializing Service, from db: {from_db}")
+        self._confirmations = Confirmations(self._ctx.clock, enabled=confirmations)
+        logger.info(f"Initializing Service, from db: {from_db}, confirmations: {confirmations}")
 
     def user(self) -> Optional[User]:
         return self._users.current()
@@ -70,11 +74,18 @@ class Service(ServiceInterface):
     def rename_tag(self, old_name: str, new_name: str) -> int:
         return cast(int, self._run(TAGS, Action.UPDATE, values={"old": old_name, "new": new_name}))
 
+    def confirm(self, token: str) -> Any:
+        request = self._confirmations.take(token)
+        with self._ctx.unit_of_work() as uow:
+            return self._handlers[request.topic.name].handle(request, uow)
+
     def _run(self, topic: Topic, action: Action, *, item_id: Optional[int] = None,
              values: Optional[Mapping[str, Any]] = None) -> Any:
         request = self._director.build(topic, action, user_id=self._ctx.user_id(), item_id=item_id, values=values)
         with self._ctx.unit_of_work() as uow:
-            return self._handlers[topic.name].handle(request, uow)
+            handler = self._handlers[topic.name]
+            self._confirmations.check(handler, request, uow)
+            return handler.handle(request, uow)
 
 
 def _wire_handlers(clock: Clock) -> Dict[str, Handler]:

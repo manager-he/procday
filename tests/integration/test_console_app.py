@@ -21,7 +21,7 @@ class ScriptedInput:
 def app_service():
     factory = PersistenceFactory()
     factory.config_db("sqlite://")
-    service = Service(factory)
+    service = Service(factory, confirmations=True)
     service.set_up_user("Tester")
     return service
 

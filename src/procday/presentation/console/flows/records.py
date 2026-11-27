@@ -60,9 +60,8 @@ def _edit(ctx):
 
 def _delete(ctx):
     item_id = ctx.prompter.integer("Record ID", minimum=1)
-    if ctx.prompter.yes_no(f"Delete record {item_id}?", False):
-        ctx.service.delete(RECORD, item_id)
-        ctx.terminal.write(f"Deleted record {item_id}.")
+    ctx.service.delete(RECORD, item_id)
+    ctx.terminal.write(f"Deleted record {item_id}.")
 
 
 def _tags(ctx):

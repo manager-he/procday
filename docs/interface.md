@@ -94,6 +94,7 @@ The console composition root is `src/procday/main.py`. The presentation package 
    * [ItemHandler](src/procday/service/handlers/base.py) subclasses per item kind: [TaskHandler](src/procday/service/handlers/tasks.py), [EventHandler](src/procday/service/handlers/events.py), [ReminderHandler](src/procday/service/handlers/reminders.py), [RecordHandler](src/procday/service/handlers/records.py). The base fixes the steps (load the user's item, apply, check item, store, after-update hook); subclasses fill in the hooks and their own listing. Handlers only enforce rules that span fields or need stored data, such as a reminder time needing a date or a record date that cannot be cleared.
    * [ReportHandler](src/procday/service/handlers/base.py) subclasses ([reports](src/procday/service/handlers/reports.py)): `WeeklySummaryHandler`, `UnitsHandler`, and the `CompositeHandler`s `AgendaHandler` (a task list plus an event list), `DailyAgendaHandler` (a task list plus a spanning event list, split into days) and `MonthlyOverviewHandler` (a record list, summed). A composite splits its request into child requests, runs them with the child item handlers, and combines the results.
    * `TagHandler`: tag counts (report) and tag rename (update).
+5. With confirmations on, `Service` asks the handler's `confirmation(request, uow)` hook before step 4; see [Confirmation](#confirmation-confirm-01).
 
 ## Item operations
 
@@ -141,6 +142,15 @@ Anything else, including `id`, `user_id`, `recurrence_id`, and `completed_at`, r
 * [Series](src/procday/service/handlers/series.py) does this work inside the caller's unit of work and is shared by the task and event handlers. The same module holds the rule date math (`rule_dates`, `dates_between`, `next_date_after`: counting starts at the anchor date; monthly and yearly steps clamp to the month's last day) and the series helpers (`anchor_of`, `is_finished`, `template_of`, `copy_on`).
 * Next occurrence: when a recurring task becomes completed, or a recurring event becomes completed or missed, the next occurrence after it is created if the rule allows one.
 * Series edits: updating shared fields applies them to every item in the series. Shared task fields are title, description, priority, and tags; shared event fields are title, description, tags, location, and link. Dates and status stay per item.
+
+## Confirmation (Confirm 01)
+
+`Service(..., confirmations=True)` (and `build_service(confirmations=True)`) turns it on; it is off by default. The console turns it on; the web app does not yet.
+
+* Sensitive requests: deleting any item; renaming a tag into an existing tag (merge); updating a shared field of a recurring task or event to a new value (empty values `None`, `""`, `[]` count as equal).
+* Each handler decides through `Handler.confirmation(request, uow) -> Optional[str]` (default `None`). `ItemHandler` asks on delete and calls `_update_question` on update; tasks and events use `Series.edit_question`; `TagHandler` asks on a merge. The hook only reads.
+* A sensitive call raises `ConfirmationRequired(token, message)` (in [errors](src/procday/domain/errors.py)) and changes nothing. [Confirmations](src/procday/service/confirmation.py) holds the built request for 5 minutes.
+* `confirm(token) -> Any`: run the held request and return what the original call would have returned. A token works once; an unknown or expired token raises `NotFoundError`. To decline, do nothing.
 
 ## User (User 01)
 

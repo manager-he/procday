@@ -48,9 +48,10 @@ def test_record_edit_and_delete_confirmation(app_service, run_app):
 def test_tag_listing_and_rename_merges_existing_tags(app_service, run_app):
     first = app_service.create(RECORD, title="One", value=Decimal("1"), unit="USD", tags=["snack"])
     app_service.create(RECORD, title="Two", value=Decimal("2"), unit="USD", tags=["snack", "food"])
-    output = run_app(app_service, ["4", "5", "b", "4", "6", "snack", "food", "b", "4", "5", "b", "q"])
+    output = run_app(app_service, ["4", "5", "b", "4", "6", "snack", "food", "y", "b", "4", "5", "b", "q"])
 
     assert any("snack: 2" in line for line in output)
+    assert any("into existing tag 'food'? 2 items will move." in line for line in output)
     assert any("Renamed tag on 2 item(s)." in line for line in output)
     assert app_service.report(TAGS, kind=RECORD) == [("food", 2)]
     assert app_service.get(RECORD, first.id).tags == ["food"]

@@ -1,4 +1,5 @@
 from datetime import date, time, timedelta
+from procday.domain.recurrence import RecurrenceRule
 from procday.domain.kinds import TASK
 
 
@@ -78,3 +79,19 @@ def test_recurring_task_is_materialized_when_listing_upcoming(app_service, run_a
     assert any("Daily practice" in line and "todo" in line for line in output)
     occurrences = app_service.list(TASK, days=2, include_undated=True)
     assert sum(task.title == "Daily practice" for task in occurrences) == 3
+
+
+def test_series_wide_edit_asks_and_decline_changes_nothing(app_service, run_app):
+    today = date.today()
+    task = app_service.create(TASK, title="Standup", target_date=today, recurrence=RecurrenceRule("daily"))
+    app_service.list(TASK, start=today, end=today + timedelta(days=1))
+    edit = ["1", "4", str(task.id), "Daily sync", "", "", "", "", "", ""]
+
+    output = run_app(app_service, [*edit, "n", "b", "q"])
+    assert any("Change title on all 2 tasks in the series?" in line for line in output)
+    assert any("Cancelled." in line for line in output)
+    assert app_service.get(TASK, task.id).title == "Standup"
+
+    output = run_app(app_service, [*edit, "y", "b", "q"])
+    assert any(f"Updated task {task.id}." in line for line in output)
+    assert {t.title for t in app_service.list(TASK, start=today, end=today + timedelta(days=1))} == {"Daily sync"}

@@ -46,6 +46,11 @@ class Handler[T](ABC):
     def handle(self, request: Request[T], uow: UnitOfWork) -> Any:
         raise NotImplementedError
 
+    def confirmation(self, request: Request[T], uow: UnitOfWork) -> Optional[str]:
+        """The question to ask the user before running a sensitive request, or None to run it directly.
+        Only reads: it runs before `handle`, in the same unit of work."""
+        return None
+
 
 class ItemHandler[T](Handler[T]):
     """Template for one item kind: `handle` runs the action's fixed steps and calls the hooks a kind overrides.
@@ -71,6 +76,19 @@ class ItemHandler[T](Handler[T]):
             Action.DELETE: self._delete,
         }
         return steps[request.action](request, uow)
+
+    def confirmation(self, request: Request[T], uow: UnitOfWork) -> Optional[str]:
+        """Deleting cannot be undone, so it always asks; an update asks when its kind says so."""
+        if request.action is Action.DELETE:
+            item = self._load(request, uow)
+            return f"Delete {self.topic.label} {request.target} '{item.title}'?"
+        if request.action is Action.UPDATE:
+            return self._update_question(uow, self._load(request, uow), request.values)
+        return None
+
+    def _update_question(self, uow: UnitOfWork, item: T, changes: Mapping[str, Any]) -> Optional[str]:
+        """The question an update of `item` needs; tasks and events ask before a series-wide edit."""
+        return None
 
     def _create(self, request: Request[T], uow: UnitOfWork) -> T:
         logger.info(f"Service: creating {self.topic.label} for user {request.user_id}")

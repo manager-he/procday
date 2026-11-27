@@ -70,9 +70,8 @@ def _reopen(ctx):
 
 def _delete(ctx):
     reminder_id = ctx.prompter.integer("Reminder ID", minimum=1)
-    if ctx.prompter.yes_no(f"Delete reminder {reminder_id}?", False):
-        ctx.service.delete(REMINDER, reminder_id)
-        ctx.terminal.write(f"Deleted reminder {reminder_id}.")
+    ctx.service.delete(REMINDER, reminder_id)
+    ctx.terminal.write(f"Deleted reminder {reminder_id}.")
 
 
 def _tags(ctx, default=None):

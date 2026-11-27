@@ -1,5 +1,6 @@
 from procday.domain.errors import ProcdayError
 from procday.domain.user import User
+from procday.presentation.console.confirming import ConfirmingService
 from procday.presentation.console.context import ConsoleContext
 from procday.presentation.console.flows import events, records, reminders, summary, tasks
 from procday.presentation.console.prompts import CancelFlow, Prompter
@@ -14,7 +15,7 @@ class ConsoleApp:
         self.service = service
         self.terminal = Terminal(input_fn, output_fn)
         self.prompter = Prompter(self.terminal.read, self.terminal.write)
-        self.context = ConsoleContext(service, self.terminal, self.prompter)
+        self.context = ConsoleContext(ConfirmingService(service, self.prompter), self.terminal, self.prompter)
         self.dev_mode = dev_mode
 
     def run(self) -> None:
