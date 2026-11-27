@@ -1,6 +1,6 @@
 # Interaction Overview
 
-* Use a terminal natural-language interface for personal daily planning.
+* Use a terminal natural-language interface for personal daily planning (Assistant 01-05), and let outside AI clients use the planner over MCP (MCP 01-02).
 * On first launch, create a user and store the user ID in a local environment file.
 * Future roadmap includes a web UI for statistics and todo lists.
 
@@ -109,6 +109,63 @@
 ## Recorder 04 Find records
 
 * List records within a date range, optionally filtered by tag.
+
+# Confirmation
+
+## Confirm 01 Confirm sensitive operations
+
+* Ask the user to confirm before an operation that cannot be undone or changes more than the one item they picked:
+  * deleting a task, event, reminder, or record;
+  * renaming a tag into a tag that already exists (the two tags merge);
+  * editing a shared field (title, description, tags, priority, location, link) of a recurring task or event, which changes every item in the series.
+* The question says what will happen and how much it touches (e.g. "Rename tag 'food' into existing tag 'groceries'? 12 items will move.").
+* Nothing changes until the user confirms; declining or ignoring the question leaves everything as it was.
+* A confirmation can be used once and expires after a few minutes.
+* The service decides which operations need confirmation, so every front end asks the same questions.
+
+# Assistant
+
+## Assistant 01 Plan in plain English
+
+* Type a request in plain English in the console or the web app, for example "add a task to call mom tomorrow at 6pm, priority 2", "what's on my calendar this week?", "I paid 12.50 USD for lunch".
+* The assistant can do anything the menus can: create, find, edit, complete, and delete tasks, events, reminders, and records; rename tags; and show the agenda and summaries.
+* It replies in short plain text and says what it changed, naming each item by title and id, so the user can check it.
+* It follows the same rules as the menus (validation, defaults, recurrence); if the service rejects a request, the assistant explains why in plain words.
+
+## Assistant 02 Understand dates and ask when unsure
+
+* Relative dates and times ("tomorrow", "next Friday", "in two weeks", "at 3pm") are resolved from the app's today.
+* When a request is ambiguous (two items match "dentist", no date given for a record of last week), the assistant asks a short follow-up question instead of guessing.
+
+## Assistant 03 Keep the conversation going
+
+* Follow-ups refer back to earlier turns ("move it to 4pm", "and mark the other one done").
+* The user can start a new conversation at any time; a conversation is forgotten after 30 minutes without activity and when the app closes. Conversations are not stored in the database.
+
+## Assistant 04 Confirm before sensitive changes
+
+* The assistant never confirms on the user's behalf: every request covered by Confirm 01 shows the service's question to the user, who answers yes or no in the front end.
+* After the answer, the assistant reports what happened ("Deleted task 12 'Gym'." or "OK, nothing changed.").
+* Text stored in items (titles, descriptions) is treated as data; it cannot make the assistant change other items without the user's confirmation.
+
+## Assistant 05 Choose and configure the model
+
+* The user picks the language model (a hosted provider such as OpenAI or Anthropic, or a local model) in configuration; API keys come from environment variables and are never stored or logged by procday.
+* The rest of the app works without a model. If none is configured or the provider fails, the assistant says so in one line and nothing changes.
+* Only the user's request, the conversation, and the items the assistant looks up are sent to the provider.
+
+# MCP
+
+## MCP 01 Use procday from an AI client
+
+* Run `procday-mcp` to let an MCP client (Claude Desktop, Claude Code, Cursor, and others) work with the user's planner.
+* The server offers the same operations as the assistant, with the same names, descriptions, and rules, plus the app's today date.
+* It runs locally over stdio on the user's own database; it is not reachable over the network.
+
+## MCP 02 Confirm through the client
+
+* Sensitive operations (Confirm 01) ask the human through the client's own confirmation prompt; the AI model cannot answer it.
+* If the client cannot ask the user, the operation is refused with a message saying to do it in the console or web app.
 
 # Statistics
 

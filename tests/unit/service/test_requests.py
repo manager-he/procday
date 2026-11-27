@@ -6,7 +6,8 @@ import pytest
 from procday.domain.errors import InvalidInputError
 from procday.domain.item import Event, Recorder, Reminder, Task
 from procday.domain.kinds import ALL_KINDS, EVENT, RECORD, REMINDER, TASK
-from procday.service.requests import SPECS, Action, RequestBuilder, RequestDirector
+from procday.service.operations import OPERATIONS
+from procday.service.requests import Action, RequestBuilder, RequestDirector
 from procday.service.topics import AGENDA, MONTHLY_OVERVIEW, TAGS, WEEKLY_SUMMARY
 
 USER_ID = 1
@@ -16,8 +17,8 @@ TODAY = date.today()
 # Director and builder.
 
 def test_every_accepted_name_has_a_builder_step():
-    for spec in SPECS.values():
-        for name in spec.allowed:
+    for operation in OPERATIONS:
+        for name in operation.allowed:
             assert callable(getattr(RequestBuilder, f"set_{name}", None)), name
 
 

@@ -88,12 +88,22 @@ The console composition root is `src/procday/main.py`. The presentation package 
 ## How a call runs
 
 1. `Service` asks `ServiceContext` for the user's id, opens one unit of work for the whole call, and passes the call to `RequestDirector` ([requests](src/procday/service/requests.py)).
-2. The director rejects any name the (topic, action) pair does not accept (and any action the topic does not support), then runs one `RequestBuilder.set_*` step per name. Each step normalizes and checks its own value: non-empty title and unit, finite `Decimal` value, status from the kind's list, list choices (`by`, `order`, `match`), `days` of at least 0, tags trimmed and lowercased (30 characters at most), record class defaulted.
+2. The director looks up the (topic, action) pair's [operation](#operations) and rejects any name it does not accept (and any action the topic does not support), then runs one `RequestBuilder.set_*` step per name. Each step normalizes and checks its own value: non-empty title and unit, finite `Decimal` value, status from the kind's list, list choices (`by`, `order`, `match`), `days` of at least 0, tags trimmed and lowercased (30 characters at most), record class defaulted.
 3. `RequestBuilder.build()` checks the required parts (an item id when the action targets one item, required values) and returns a frozen `Request`.
 4. `Service` hands the request to the topic's handler in [handlers](src/procday/service/handlers/):
    * [ItemHandler](src/procday/service/handlers/base.py) subclasses per item kind: [TaskHandler](src/procday/service/handlers/tasks.py), [EventHandler](src/procday/service/handlers/events.py), [ReminderHandler](src/procday/service/handlers/reminders.py), [RecordHandler](src/procday/service/handlers/records.py). The base fixes the steps (load the user's item, apply, check item, store, after-update hook); subclasses fill in the hooks and their own listing. Handlers only enforce rules that span fields or need stored data, such as a reminder time needing a date or a record date that cannot be cleared.
    * [ReportHandler](src/procday/service/handlers/base.py) subclasses ([reports](src/procday/service/handlers/reports.py)): `WeeklySummaryHandler`, `UnitsHandler`, and the `CompositeHandler`s `AgendaHandler` (a task list plus an event list), `DailyAgendaHandler` (a task list plus a spanning event list, split into days) and `MonthlyOverviewHandler` (a record list, summed). A composite splits its request into child requests, runs them with the child item handlers, and combines the results.
    * `TagHandler`: tag counts (report) and tag rename (update).
+5. With confirmations on, `Service` asks the handler's `confirmation(request, uow)` hook before step 4; see [Confirmation](#confirmation-confirm-01).
+
+## Operations
+
+[service/operations/](src/procday/service/operations/) declares every (topic, action) the service accepts, one module per area (`tasks`, `events`, `reminders`, `records`, `reports`). Each `Operation` has a public `name` (`create_task`, `agenda`, `rename_tag`, ...), its topic and `Action`, a Pydantic `Fields` model for its input, and a description (by default the model's docstring).
+
+* This is the one definition of each operation's input. The director reads `allowed` (the model's fields), `required` (fields with no default), and `needs_item` (get, update, or delete of an item kind). The tool catalog reads `read_only`, the JSON Schema, and the description, and parses JSON with the model.
+* Fields declare types, descriptions, and choices (as `Literal` of [vocabulary](src/procday/service/vocabulary.py) and domain constants). They do not set defaults: a field the caller leaves out is not sent, so the builder applies the service's own defaults and checks every value.
+* `Fields.values()` returns only the fields the caller set. A structured value (`Recurrence`) becomes its domain object (`RecurrenceRule`) there.
+* To add an operation: declare its `Fields` and `Operation` in its area's module (a new area adds a module and lists it in `operations/__init__.py`), add its builder steps, and wire its handler. The assistant and the MCP server offer it with no other change.
 
 ## Item operations
 
@@ -142,13 +152,85 @@ Anything else, including `id`, `user_id`, `recurrence_id`, and `completed_at`, r
 * Next occurrence: when a recurring task becomes completed, or a recurring event becomes completed or missed, the next occurrence after it is created if the rule allows one.
 * Series edits: updating shared fields applies them to every item in the series. Shared task fields are title, description, priority, and tags; shared event fields are title, description, tags, location, and link. Dates and status stay per item.
 
+## Confirmation (Confirm 01)
+
+`Service(..., confirmations=True)` (and `build_service(confirmations=True)`) turns it on; it is off by default. The console and `procday-mcp` turn it on; the web app does not yet.
+
+* Sensitive requests: deleting any item; renaming a tag into an existing tag (merge); updating a shared field of a recurring task or event to a new value (empty values `None`, `""`, `[]` count as equal).
+* Each handler decides through `Handler.confirmation(request, uow) -> Optional[str]` (default `None`). `ItemHandler` asks on delete and calls `_update_question` on update; tasks and events use `Series.edit_question`; `TagHandler` asks on a merge. The hook only reads.
+* A sensitive call raises `ConfirmationRequired(token, message)` (in [errors](src/procday/domain/errors.py)) and changes nothing. [Confirmations](src/procday/service/confirmation.py) holds the built request for 5 minutes.
+* `confirm(token) -> Any`: run the held request and return what the original call would have returned. A token works once; an unknown or expired token raises `NotFoundError`. To decline, do nothing.
+
 ## User (User 01)
 
 * `user() -> Optional[User]`: The app's user, or `None` before first-launch setup.
 * `set_up_user(name, email=None, address=None) -> User`: Create the app's user; raises `ConflictError` if it exists. Any other call before setup raises `NotFoundError`.
 
+## Assistant and tools (Assistant 01-05, MCP 01-02)
+
+Interfaces in [service/assistant/interface.py](src/procday/service/assistant/interface.py), data in [domain/assistant.py](src/procday/domain/assistant.py), and the model port in [llm/interface.py](src/procday/llm/interface.py).
+
+```
+console "a Ask" ──► Assistant ──► ToolCatalog ──► TimedService(Service, confirmations on)
+                       │               ▲
+                       ▼               │
+             llm.interface.ChatModel   procday-mcp (FastMCP, stdio) ◄── MCP client and its own model
+                       ▲
+             llm/litellm_model.py (LiteLLM)
+```
+
+### ToolCatalog ([catalog](src/procday/service/assistant/catalog.py))
+
+The service's operations as model tools, defined once for the assistant and the MCP server. It wraps a `ServiceInterface` in `TimedService` and changes nothing in it.
+
+* `today() -> date`, `specs() -> Sequence[ToolSpec]`, `call(name, arguments) -> ToolResult`, `confirm(token) -> ToolResult`.
+* 28 tools: `today`; `find_<kind>s`, `get_<kind>`, `create_<kind>`, `update_<kind>`, `delete_<kind>` for task, event, reminder, record; `agenda`, `daily_agenda`, `weekly_summary`, `monthly_overview`, `tags`, `units`; `rename_tag`. That is one tool per [operation](#operations), plus `today`.
+* `tool_spec(op)` turns an operation into a tool: the `Fields` model's JSON Schema, with references inlined and titles dropped, plus a required `id` when the operation targets one item. Optional fields accept `null`, which clears a field on update.
+* `call` parses arguments with the model (`read_arguments`) and reports type errors in the service's words ("create_task needs: title", "create_task does not accept: colour", "target_date: Input should be a valid date"). It then runs one service call (`invoke`), and the service checks the values.
+* `ToolCatalog(service, operations=OPERATIONS)` takes the operation list, so tests or a narrower front end can offer a subset.
+* JSON in: dates `YYYY-MM-DD`, times `HH:MM`, `value` as a decimal string or number, `recurrence` as `{frequency, interval, end_date, max_occurrences}`, `kind` as an item label. JSON out (`to_json`): items with `kind`, `days_to_start`, `days_to_end`, `finished`, and `overdue`; ISO dates and times; decimals as strings; no `user_id`.
+* `ToolSpec.read_only` is true for `today`, get, find, and report tools.
+* Errors: an unknown tool, unknown arguments, a bad value, or any `ProcdayError` gives `ToolResult(ok=False, error=...)`. `ConfirmationRequired` gives `ToolResult(ok=False, confirmation=PendingConfirmation(token, question))`. System errors propagate. `to_json_text` (what a model reads) never includes a confirmation token.
+* `confirm` is not a tool. Only a front end calls it, after the human answers.
+
+### Assistant ([agent](src/procday/service/assistant/agent.py))
+
+* `ask(message, conversation_id=None) -> AgentReply`: start or continue a conversation. A turn sends the system prompt and history to the model, runs the tools it calls, and repeats until the model answers in text, for at most `MAX_TOOL_ROUNDS` (8) rounds.
+* When a call needs confirmation, the turn stops with `reply.pending` set. Later calls in the same model message are answered with "not run" so the chat stays valid.
+* `resolve(conversation_id, token, approve) -> AgentReply`: on yes the catalog runs `confirm(token)` and the model reports the result. On no the reply is the fixed `DECLINED_REPLY` ("OK, nothing changed."), not model text, because a model can misreport a declined change as done; the model sees the decline in its history. A new `ask` while a question is pending declines it.
+* `end(conversation_id)`: forget it.
+* `AgentReply`: `conversation_id`, `text`, `actions` (each tool call with its result), and `pending`.
+* Conversations live in memory, expire after 30 minutes without activity (`CONVERSATION_LIFETIME`, measured on the service clock), and keep at most `MAX_HISTORY` (40) messages. Trimming always cuts at a user message. The system prompt, with today's date and weekday, is rebuilt every round.
+* Errors: an empty message raises `InvalidInputError`; an unknown or expired conversation, or the wrong token, raises `NotFoundError`; a model failure raises `ModelUnavailableError`, and the conversation stays usable.
+* Logs: conversation id plus tool name and item id (INFO); round limit (WARN). Message text is never logged.
+
+### ChatModel port
+
+`ChatModel.complete(messages, tools) -> ChatMessage`, with `ChatMessage` in OpenAI chat shape. The service imports only `llm.interface`; a layering test enforces this.
+
+* [llm/litellm_model.py](src/procday/llm/litellm_model.py): `LiteLLMChatModel(model)` calls `litellm.completion`. The model string picks the provider (`openai/gpt-5-mini`, `anthropic/claude-sonnet-5-5`, `ollama/llama3.1`, ...), and keys come from the provider's own environment variables. Any provider error becomes `ModelUnavailableError` and is logged at ERROR. Malformed tool-call JSON becomes empty arguments, so the tool reports what is missing.
+* `bootstrap.build_assistant(service, model=None)`: the model comes from `--model`, else `$PROCDAY_MODEL`. With neither set it returns `None` and the console hides Ask. LiteLLM is imported only then.
+* Tests use `tests/fakes.ScriptedModel`.
+
+### MCP server ([presentation/mcp/server.py](src/procday/presentation/mcp/server.py))
+
+`procday-mcp [--db PATH | --dev]` runs FastMCP over stdio and needs an existing user. Each `CatalogTool` serves one `ToolSpec` (schema, description, and `readOnlyHint`); a call is one `catalog.call`. Data comes back as JSON text, and errors come back as tool errors.
+
+Confirmation goes to the human through the client:
+
+* MCP 2026-07-28: the tool returns an input-required result with a yes/no elicitation. The token travels in the sealed `request_state`, and the retried call carries the answer.
+* Older versions: `ctx.elicit(question, bool)`.
+* Only an accepted, ticked yes runs `catalog.confirm`. Anything else returns "nothing changed". A legacy client that cannot elicit is refused.
+
+### Front ends
+
+* Console: the main menu shows `a  Ask` when an assistant exists. Type a message, `:new` to start over, `b` to go back. A pending question becomes a yes/no prompt that calls `resolve`.
+* Web: not yet; see [issues.md](../issues.md).
+
 ## Open Design Gaps
 
 * **max_occurrences**: Honoured by the service rules, but the story lists only frequency, interval, and end date. Decide whether to keep it in the user story.
 * **Reminder recurrence**: the `item` table stores `recurrence_id` for every item type, so the database accepts a recurrence on a reminder. Decide whether the service rejects it, since the user story excludes recurrence, or whether the column moves off `Item`.
+* **Assistant and the console's database**: the MCP server and the console may open the same SQLite file at once. SQLite serializes writers, but `Confirmations` and assistant conversations are per process. Decide whether that is acceptable or whether MCP should talk to a running `procday-web` instead.
+* **Tool count**: about 28 tools. If a model picks poorly, merge `get_<kind>` into `find_<kind>s` (by id) before adding a generic tool.
 * **Mixed units**: a tag can hold records in different units (for example USD and minutes), and the overview shows one total per unit. Decide whether a tag should be locked to a single unit.

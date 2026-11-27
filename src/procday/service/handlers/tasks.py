@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 from datetime import date, datetime, time, timedelta
-from typing import Any, List, Mapping
+from typing import Any, List, Mapping, Optional
 
 from procday.domain.errors import InvalidInputError
 from procday.domain.item import UNFINISHED_STATUSES, Task
@@ -92,6 +92,9 @@ class TaskHandler(ItemHandler[Task]):
 
     def _store_update(self, uow: UnitOfWork, before: Task, after: Task) -> Task:
         return self._series.store_edit(uow, before, after)
+
+    def _update_question(self, uow: UnitOfWork, item: Task, changes: Mapping[str, Any]) -> Optional[str]:
+        return self._series.edit_question(uow, item, changes, TASK_SHARED_FIELDS)
 
     def _after_update(self, uow: UnitOfWork, before: Task, after: Task, changes: Mapping[str, Any]) -> None:
         self._series.after_edit(uow, before, after, changes, TASK_SHARED_FIELDS)

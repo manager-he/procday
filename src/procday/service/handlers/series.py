@@ -178,6 +178,17 @@ class Series:
         if is_finished(after) and not is_finished(before):
             self._create_next(uow, after)
 
+    def edit_question(self, uow: UnitOfWork, item: Item, changes: Mapping, shared_fields: tuple) -> Optional[str]:
+        """Changing a shared field of an occurrence changes the whole series, so the user is asked first."""
+        # Empty values (None, "", []) count as equal, so re-sending an unchanged blank field does not ask.
+        changed = [name for name in shared_fields
+                   if name in changes and (changes[name] or None) != (getattr(item, name) or None)]
+        if item.recurrence_id is None or not changed:
+            return None
+        count = sum(1 for sibling in self._series_items(uow, item) if sibling.status != CANCELLED)
+        label = kind_of(item).label
+        return f"Change {', '.join(changed)} on all {count} {label}s in the series?"
+
     def _propagate(self, uow: UnitOfWork, item: Item, shared: dict) -> None:
         for sibling in self._series_items(uow, item):
             if sibling.id != item.id:

@@ -122,5 +122,8 @@ class TimedService(ServiceInterface):
     def rename_tag(self, old_name: str, new_name: str) -> int:
         return self._inner.rename_tag(old_name, new_name)
 
+    def confirm(self, token: str) -> Any:
+        return self._timed(self._inner.confirm(token))
+
     def _timed(self, result: Any) -> Any:
         return timed(result, self._inner.today())

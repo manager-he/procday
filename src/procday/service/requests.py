@@ -1,7 +1,7 @@
 """Requests: what a caller asks the service to do, built step by step and checked before any handler runs.
 
 RequestDirector  turns a call's keyword arguments into builder steps and rejects names the
-                 (topic, action) pair does not accept.
+                 (topic, action) pair does not accept; its operation (procday.service.operations) says which.
 RequestBuilder   holds one `set_*` step per name; each step normalizes and checks its own value, and
                  `build()` checks that the required parts are present.
 Request          the finished, read-only request a handler receives.
@@ -10,105 +10,21 @@ Request          the finished, read-only request a handler receives.
 from dataclasses import dataclass, field
 from datetime import date, datetime, time
 from decimal import Decimal
-from enum import Enum
 from types import MappingProxyType
 from typing import Any, Mapping, Optional
 
 from procday.domain.errors import InvalidInputError
-from procday.domain.item import EVENT_STATUSES, RECORD_CLASS_DEFAULT, REMINDER_STATUSES, TASK_STATUSES
-from procday.domain.kinds import EVENT, RECORD, REMINDER, TASK, ItemKind, Topic
+from procday.domain.item import RECORD_CLASS_DEFAULT
+from procday.domain.kinds import EVENT, TASK, ItemKind, Topic
 from procday.domain.recurrence import RECURRENCE_FREQUENCIES, RecurrenceRule
-from procday.service.topics import AGENDA, DAILY_AGENDA, MONTHLY_OVERVIEW, TAGS, UNITS, WEEKLY_SUMMARY
-
-TAG_MAX_LENGTH = 30
-# Longest date window for task, event, and agenda lists: listing creates the recurring occurrences in
-# the window, so an unbounded window could write an unbounded number of rows.
-MAX_WINDOW_DAYS = 366
-_STATUSES = {TASK.name: TASK_STATUSES, EVENT.name: EVENT_STATUSES, REMINDER.name: REMINDER_STATUSES}
-
-# List choices. Task order: by date and time, by priority, or most recently completed first.
-TASK_LIST_BY = ("begin", "deadline")
-TASK_ORDERS = ("date", "priority", "completion")
-RECORD_ORDERS = ("date", "newest")
-EVENT_MATCHES = ("starting", "spanning")
-_ORDERS = {TASK.name: TASK_ORDERS, RECORD.name: RECORD_ORDERS}
-
-
-class Action(Enum):
-    GET = "get"
-    LIST = "list"
-    CREATE = "create"
-    UPDATE = "update"
-    DELETE = "delete"
-    REPORT = "report"
-
-
-@dataclass(frozen=True)
-class RequestSpec:
-    """The names one (topic, action) pair accepts, which it requires, and whether it targets one item."""
-
-    allowed: frozenset[str] = frozenset()
-    required: frozenset[str] = frozenset()
-    needs_item: bool = False
-
-
-def _spec(allowed: str = "", required: str = "", *, needs_item: bool = False) -> RequestSpec:
-    needed = frozenset(required.split())
-    return RequestSpec(frozenset(allowed.split()) | needed, needed, needs_item)
-
-
-_TASK_FIELDS = "description target_date target_time ddl_date ddl_time tags priority"
-_EVENT_FIELDS = "description begin_date begin_time end_date end_time tags location link"
-_REMINDER_FIELDS = "description begin_date begin_time tags"
-_RECORD_FIELDS = "description record_date record_class tags"
-
-
-def _item_specs(kind: ItemKind, create: RequestSpec, update: str, list_filters: RequestSpec) -> dict:
-    return {
-        (kind.name, Action.GET): _spec(needs_item=True),
-        (kind.name, Action.DELETE): _spec(needs_item=True),
-        (kind.name, Action.CREATE): create,
-        (kind.name, Action.UPDATE): _spec(update, needs_item=True),
-        (kind.name, Action.LIST): list_filters,
-    }
-
-
-SPECS: dict[tuple[str, Action], RequestSpec] = {
-    **_item_specs(
-        TASK,
-        _spec(f"{_TASK_FIELDS} recurrence", "title"),
-        f"title status {_TASK_FIELDS}",
-        _spec("start end days by include_undated include_past_unfinished order status"),
-    ),
-    **_item_specs(
-        EVENT,
-        _spec(f"{_EVENT_FIELDS} recurrence", "title"),
-        f"title status {_EVENT_FIELDS}",
-        _spec("start end match"),
-    ),
-    **_item_specs(REMINDER, _spec(_REMINDER_FIELDS, "title"), f"title status {_REMINDER_FIELDS}",
-                  _spec("include_finished tag")),
-    **_item_specs(RECORD, _spec(_RECORD_FIELDS, "title value unit"), f"title value unit {_RECORD_FIELDS}",
-                  _spec("tag order", "start end")),
-    (AGENDA.name, Action.REPORT): _spec(required="start end"),
-    (DAILY_AGENDA.name, Action.REPORT): _spec(required="start end"),
-    (WEEKLY_SUMMARY.name, Action.REPORT): _spec("reference_date"),
-    (MONTHLY_OVERVIEW.name, Action.REPORT): _spec(required="year month"),
-    (TAGS.name, Action.REPORT): _spec("kind"),
-    (UNITS.name, Action.REPORT): _spec(),
-    (TAGS.name, Action.UPDATE): _spec(required="old new"),
-}
-
+from procday.service.operations import operation_for
+from procday.service.topics import AGENDA, DAILY_AGENDA
+from procday.service.vocabulary import (
+    EVENT_MATCHES, MAX_WINDOW_DAYS, ORDERS, STATUSES, TAG_MAX_LENGTH, TASK_LIST_BY, Action,
+)
 
 # Topics whose lists create recurring occurrences, so their date window is limited.
 _MATERIALIZING = (TASK, EVENT, AGENDA, DAILY_AGENDA)
-
-
-def spec_for(topic: Topic, action: Action) -> RequestSpec:
-    try:
-        return SPECS[(topic.name, action)]
-    except KeyError:
-        raise InvalidInputError(f"cannot {action.value} {topic.label}") from None
 
 
 @dataclass(frozen=True)
@@ -222,7 +138,7 @@ class RequestBuilder[T]:
         return self._put("description", _optional_text("description", description))
 
     def set_status(self, status: str) -> "RequestBuilder[T]":
-        return self._put("status", _choice("status", status, _STATUSES.get(self._topic.name, ())))
+        return self._put("status", _choice("status", status, STATUSES.get(self._topic.name, ())))
 
     def set_tags(self, tags: Optional[list[str]]) -> "RequestBuilder[T]":
         return self._put("tags", normalize_tags(tags))
@@ -311,7 +227,7 @@ class RequestBuilder[T]:
         return self._put("include_past_unfinished", _flag("include_past_unfinished", include))
 
     def set_order(self, order: str) -> "RequestBuilder[T]":
-        return self._put("order", _choice("order", order, _ORDERS.get(self._topic.name, ())))
+        return self._put("order", _choice("order", order, ORDERS.get(self._topic.name, ())))
 
     def set_match(self, match: str) -> "RequestBuilder[T]":
         return self._put("match", _choice("match", match, EVENT_MATCHES))
@@ -346,7 +262,7 @@ class RequestBuilder[T]:
 
     def build(self) -> Request[T]:
         """Check that the request has every part its (topic, action) needs, then freeze it."""
-        spec = spec_for(self._topic, self._action)
+        spec = operation_for(self._topic, self._action)
         what = f"{self._action.value} {self._topic.label}"
         if spec.needs_item and self._item_id is None:
             raise InvalidInputError(f"{what} needs an id")
@@ -381,7 +297,7 @@ class RequestDirector:
         values: Optional[Mapping[str, Any]] = None,
     ) -> Request[T]:
         values = values or {}
-        unknown = values.keys() - spec_for(topic, action).allowed
+        unknown = values.keys() - operation_for(topic, action).allowed
         if unknown:
             raise InvalidInputError(f"{action.value} {topic.label} does not accept: {', '.join(sorted(unknown))}")
         builder = RequestBuilder(topic, action, user_id).set_item(item_id)

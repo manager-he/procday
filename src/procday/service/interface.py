@@ -8,7 +8,7 @@ Every call is about a typed topic, and the topic decides the result type:
     reports      AGENDA, DAILY_AGENDA, WEEKLY_SUMMARY, MONTHLY_OVERVIEW, TAGS, UNITS   (procday.service.topics)
 
 Fields, filters, and parameters are keyword arguments; each (topic, action) accepts its own names
-(see procday.service.requests.SPECS) and anything else raises InvalidInputError.
+(see procday.service.operations) and anything else raises InvalidInputError.
 
 Item fields (create / update; * = required on create):
     TASK      title*, description, target_date, target_time, ddl_date, ddl_time, tags, priority,
@@ -35,6 +35,11 @@ Report parameters:
     MONTHLY_OVERVIEW  year*, month*
     TAGS              kind (an item kind; default all kinds)
     UNITS             (none)                record units with use counts, most used first
+
+Confirmation: a service built with confirmations on holds sensitive calls instead of running them
+(deleting an item, renaming a tag into an existing tag, editing a shared field of a recurring item).
+Such a call raises ConfirmationRequired (procday.domain.errors) with a question for the user and a
+token; nothing has changed yet. Call `confirm(token)` to run it; to decline, do nothing.
 
 Finished means status completed or missed (procday.domain.item.FINISHED_STATUSES).
 For day counts, overdue flags, and finished flags on every returned item, wrap the service in
@@ -106,4 +111,11 @@ class ServiceInterface(ABC):
     @abstractmethod
     def rename_tag(self, old_name: str, new_name: str) -> int:
         """Rename a tag on every item of every kind; returns how many items carried it."""
+        raise NotImplementedError
+
+    # Confirmation.
+    @abstractmethod
+    def confirm(self, token: str) -> Any:
+        """Run the request held under the token of a ConfirmationRequired and return what that call
+        would have returned. A token works once and expires; otherwise raises NotFoundError."""
         raise NotImplementedError

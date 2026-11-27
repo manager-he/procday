@@ -1,21 +1,30 @@
+from typing import Optional
+
 from procday.domain.errors import ProcdayError
 from procday.domain.user import User
+from procday.presentation.console.confirming import ConfirmingService
 from procday.presentation.console.context import ConsoleContext
-from procday.presentation.console.flows import events, records, reminders, summary, tasks
+from procday.presentation.console.flows import ask, events, records, reminders, summary, tasks
 from procday.presentation.console.prompts import CancelFlow, Prompter
 from procday.presentation.console.terminal import Terminal
+from procday.service.assistant.interface import AssistantInterface
 from procday.service.interface import ServiceInterface
 
 SECTIONS = {"1": tasks.run, "2": events.run, "3": reminders.run, "4": records.run, "5": summary.run}
+ASK = "a"
 
 
 class ConsoleApp:
-    def __init__(self, service: ServiceInterface, input_fn=input, output_fn=print, dev_mode: bool = False) -> None:
+    def __init__(self, service: ServiceInterface, input_fn=input, output_fn=print, dev_mode: bool = False,
+                 assistant: Optional[AssistantInterface] = None) -> None:
         self.service = service
         self.terminal = Terminal(input_fn, output_fn)
         self.prompter = Prompter(self.terminal.read, self.terminal.write)
-        self.context = ConsoleContext(service, self.terminal, self.prompter)
+        self.context = ConsoleContext(ConfirmingService(service, self.prompter), self.terminal, self.prompter,
+                                      assistant)
         self.dev_mode = dev_mode
+        # The assistant section exists only when a model is configured.
+        self.sections = SECTIONS | ({ASK: ask.run} if assistant is not None else {})
 
     def run(self) -> None:
         if self.dev_mode:
@@ -29,13 +38,14 @@ class ConsoleApp:
         while True:
             self.terminal.write(f"\n{user.name}")
             self.terminal.write("  1  Tasks     2  Events     3  Reminders")
-            self.terminal.write("  4  Records   5  Summaries  q  Quit")
+            ask = f"{ASK}  Ask       " if ASK in self.sections else ""
+            self.terminal.write(f"  4  Records   5  Summaries  {ask}q  Quit")
             try:
-                choice = self.prompter.choice("Select", (*SECTIONS, "q"))
+                choice = self.prompter.choice("Select", (*self.sections, "q"))
                 if choice == "q":
                     self.terminal.write("Goodbye.")
                     return
-                SECTIONS[choice](self.context)
+                self.sections[choice](self.context)
             except CancelFlow:
                 self.terminal.write("Cancelled.")
             except (ProcdayError, ValueError) as error:

@@ -1,7 +1,7 @@
 """Event handler: create, edit, set status, and list events."""
 
 from datetime import time
-from typing import Any, List, Mapping
+from typing import Any, List, Mapping, Optional
 
 from procday.domain.item import Event
 from procday.domain.kinds import EVENT
@@ -43,6 +43,9 @@ class EventHandler(ItemHandler[Event]):
 
     def _store_update(self, uow: UnitOfWork, before: Event, after: Event) -> Event:
         return self._series.store_edit(uow, before, after)
+
+    def _update_question(self, uow: UnitOfWork, item: Event, changes: Mapping[str, Any]) -> Optional[str]:
+        return self._series.edit_question(uow, item, changes, EVENT_SHARED_FIELDS)
 
     def _after_update(self, uow: UnitOfWork, before: Event, after: Event, changes: Mapping[str, Any]) -> None:
         self._series.after_edit(uow, before, after, changes, EVENT_SHARED_FIELDS)

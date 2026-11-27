@@ -19,3 +19,5 @@ WEEKLY_SUMMARY: ReportKind[WeeklySummary] = ReportKind("weekly_summary", "weekly
 MONTHLY_OVERVIEW: ReportKind[RecorderOverview] = ReportKind("monthly_overview", "monthly overview")
 TAGS: ReportKind[List[Tuple[str, int]]] = ReportKind("tags", "tags")
 UNITS: ReportKind[List[Tuple[str, int]]] = ReportKind("units", "units")
+
+ALL_REPORTS: tuple[ReportKind, ...] = (AGENDA, DAILY_AGENDA, WEEKLY_SUMMARY, MONTHLY_OVERVIEW, TAGS, UNITS)
