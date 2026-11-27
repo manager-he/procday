@@ -34,3 +34,23 @@ def test_console_and_web_do_not_import_each_other():
         assert not name.startswith("procday.presentation.console"), path
     for path, name in imported_modules("presentation/console"):
         assert not name.startswith("procday.presentation.web"), path
+
+
+def test_service_depends_only_on_the_model_interface():
+    for path, name in imported_modules("service"):
+        if name.startswith("procday.llm"):
+            assert name == "procday.llm.interface", (path, name)
+        assert not name.startswith(("litellm", "openai")), path
+
+
+def test_presentation_does_not_import_model_adapters():
+    for path, name in imported_modules("presentation"):
+        assert not name.startswith(("procday.llm", "litellm", "openai")), path
+
+
+def test_mcp_is_its_own_front_end():
+    for path, name in imported_modules("presentation/mcp"):
+        assert not name.startswith(("procday.presentation.console", "procday.presentation.web")), path
+    for front_end in ("presentation/console", "presentation/web"):
+        for path, name in imported_modules(front_end):
+            assert not name.startswith(("procday.presentation.mcp", "fastmcp")), path

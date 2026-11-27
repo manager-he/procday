@@ -40,3 +40,4 @@ src/procday/presentation/web/frontends/*/node_modules/
 src/procday/presentation/web/frontends/*/dist/
 
 CLAUDE.md
+.mcp.json

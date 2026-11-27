@@ -8,7 +8,7 @@ Every call is about a typed topic, and the topic decides the result type:
     reports      AGENDA, DAILY_AGENDA, WEEKLY_SUMMARY, MONTHLY_OVERVIEW, TAGS, UNITS   (procday.service.topics)
 
 Fields, filters, and parameters are keyword arguments; each (topic, action) accepts its own names
-(see procday.service.requests.SPECS) and anything else raises InvalidInputError.
+(see procday.service.operations) and anything else raises InvalidInputError.
 
 Item fields (create / update; * = required on create):
     TASK      title*, description, target_date, target_time, ddl_date, ddl_time, tags, priority,
