@@ -13,7 +13,6 @@ from procday.service.assistant.catalog import ToolCatalog
 from procday.service.service import Service
 from tests.fakes import ScriptedModel, say
 from tests.integration.console.conftest import CTRL_C, CTRL_D
-from tests.known_issues import known_issue
 
 SECTIONS = ["1", "2", "3", "4", "5"]
 DAY = date(2026, 3, 2)
@@ -71,12 +70,10 @@ def interrupted(run_app, service, values):
         pytest.fail("Ctrl+C escaped the console as KeyboardInterrupt")
 
 
-@known_issue("Console exits with a traceback on Ctrl+C")
 def test_ctrl_c_at_the_main_menu_says_goodbye(app_service, run_app):
     assert interrupted(run_app, app_service, [CTRL_C])[-1] == "Goodbye."
 
 
-@known_issue("Console exits with a traceback on Ctrl+C")
 def test_ctrl_c_in_a_flow_cancels_it_and_stores_nothing(app_service, run_app):
     output = interrupted(run_app, app_service, ["1", "3", "Half typed", CTRL_C, "b", "q"])
     assert "Cancelled." in output and output[-1] == "Goodbye."
@@ -167,3 +164,10 @@ def test_a_dash_clears_an_optional_field_but_not_a_required_one(app_service, run
     assert stored.title == "-"  # A required field takes "-" as text.
     assert stored.description is None
     assert any("Updated task" in line for line in output)
+
+
+def test_ctrl_c_in_ask_ends_the_conversation_and_goes_on(app_service, run_app):
+    assistant = Assistant(ToolCatalog(app_service), ScriptedModel(say("Hi!")))
+    output = run_app(app_service, ["a", "hello", CTRL_C, "q"], assistant=assistant)
+    assert "Cancelled." in output and output[-1] == "Goodbye."
+    assert assistant._conversations == {}

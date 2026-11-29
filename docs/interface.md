@@ -154,7 +154,7 @@ Anything else, including `id`, `user_id`, `recurrence_id`, and `completed_at`, r
 
 ## Confirmation (Confirm 01)
 
-`Service(..., confirmations=True)` (and `build_service(confirmations=True)`) turns it on; it is off by default. The console and `procday-mcp` turn it on; the web app does not yet.
+`Service(..., confirmations=True)` (and `build_service(confirmations=True)`) turns it on; it is off by default. The console, `procday-mcp`, and `procday-web` turn it on. The web API answers a held call with `428` and runs it on `POST /api/confirmations`.
 
 * Sensitive requests: deleting any item; renaming a tag into an existing tag (merge); updating a shared field of a recurring task or event to a new value (empty values `None`, `""`, `[]` count as equal).
 * Each handler decides through `Handler.confirmation(request, uow) -> Optional[str]` (default `None`). `ItemHandler` asks on delete and calls `_update_question` on update; tasks and events use `Series.edit_question`; `TagHandler` asks on a merge. The hook only reads.

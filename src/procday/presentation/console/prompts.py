@@ -5,7 +5,11 @@ from procday.domain.recurrence import RECURRENCE_FREQUENCIES, RecurrenceRule
 
 
 class CancelFlow(Exception):
-    pass
+    """The user abandoned the current action (`:cancel`); nothing it was building is saved."""
+
+
+class Interrupted(CancelFlow):
+    """Ctrl+C: inside a flow it cancels like `:cancel`; at the main menu it quits."""
 
 
 class Prompter:

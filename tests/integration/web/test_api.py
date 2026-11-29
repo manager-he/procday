@@ -1,9 +1,9 @@
 from datetime import date, timedelta
 
-from fastapi.testclient import TestClient
 
 from procday.bootstrap import build_service
 from procday.presentation.web.api.app import create_app
+from tests.integration.web.conftest import local_client
 
 TODAY = date.today().isoformat()
 
@@ -105,7 +105,7 @@ def test_tags(client):
 
 
 def test_dev_service_is_shared_across_request_threads():
-    client = TestClient(create_app(build_service(dev=True)))
+    client = local_client(create_app(build_service(dev=True)))
     assert client.get("/api/user").json()["name"] == "Dev user"
     week = (date.today() + timedelta(days=6)).isoformat()
     assert client.get("/api/reports/agenda", params={"start": TODAY, "end": week}).json()
@@ -115,16 +115,16 @@ def test_built_frontend_is_served_when_present(service, tmp_path):
     (tmp_path / "index.html").write_text("<p>ProcDay</p>")
     (tmp_path / "assets").mkdir()
     (tmp_path / "assets" / "app.js").write_text("console.log(1)")
-    client = TestClient(create_app(service, frontend_dir=tmp_path))
+    client = local_client(create_app(service, frontend_dir=tmp_path))
     assert "ProcDay" in client.get("/").text
     assert client.get("/assets/app.js").text == "console.log(1)"
     assert client.get("/api/user").status_code == 200
-    assert TestClient(create_app(service, frontend_dir=tmp_path / "missing")).get("/").status_code == 404
+    assert local_client(create_app(service, frontend_dir=tmp_path / "missing")).get("/").status_code == 404
 
 
 def test_client_side_routes_get_index_but_missing_files_and_api_do_not(service, tmp_path):
     (tmp_path / "index.html").write_text("<p>ProcDay</p>")
-    client = TestClient(create_app(service, frontend_dir=tmp_path))
+    client = local_client(create_app(service, frontend_dir=tmp_path))
     assert "ProcDay" in client.get("/tasks/3").text
     assert client.get("/assets/missing.js").status_code == 404
     assert client.get("/api/nothing").status_code == 404
@@ -162,3 +162,17 @@ def test_task_status_filter_and_orders(client):
     assert client.get("/api/tasks", params={"order": "newest"}).status_code == 422
     summary = client.get("/api/reports/weekly-summary").json()
     assert summary["completion_rate"] == 0.5
+
+
+def test_today_comes_from_the_service(clocked_service):
+    client = local_client(create_app(clocked_service))
+    assert client.get("/api/today").json() == {"today": "2026-03-02"}
+
+
+def test_pages_are_revalidated_so_switching_frontends_shows_the_new_one(service, tmp_path):
+    (tmp_path / "index.html").write_text("<p>ProcDay</p>")
+    (tmp_path / "app.js").write_text("console.log(1)")
+    client = local_client(create_app(service, frontend_dir=tmp_path))
+    assert client.get("/").headers["cache-control"] == "no-cache"
+    assert client.get("/tasks/3").headers["cache-control"] == "no-cache"
+    assert "cache-control" not in client.get("/app.js").headers

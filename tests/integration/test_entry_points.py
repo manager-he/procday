@@ -114,5 +114,11 @@ def test_the_web_app_listens_on_localhost_only(started, monkeypatch, capsys):
 def test_frontend_choice_cannot_escape_through_a_name(tmp_path):
     """A name that is not a folder is looked up under web/frontends/; it is a plain path segment."""
     chosen = web_server.frontend_dir("../../../etc")
-    assert chosen == web_server.FRONTENDS_DIR / "../../../etc" / "dist"
+    assert chosen == web_server.FRONTENDS_DIR / "../../../etc"
     assert not (chosen / "index.html").is_file()
+
+
+def test_the_web_app_starts_with_confirmations_on(started, monkeypatch):
+    monkeypatch.setattr(web_server.uvicorn, "run", lambda app, **options: None)
+    web_server.main(["--dev", "--frontend", "no-such-frontend"])
+    assert started["confirmations"] is True

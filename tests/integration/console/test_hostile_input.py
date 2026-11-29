@@ -8,7 +8,6 @@ import pytest
 
 from procday.domain.item import TITLE_MAX_LENGTH
 from procday.domain.kinds import EVENT, REMINDER, TASK
-from tests.known_issues import known_issue
 
 ESCAPES = ["\x1b[2J\x1b[H", "\x1b]0;pwned\x07", "\x1b[31mred\x1b[0m", "\r\x1b[KError: fake", "\x07\x08\x7f"]
 
@@ -28,7 +27,6 @@ def test_hostile_text_is_stored_and_shown_as_typed(app_service, run_app, payload
     assert app_service.list(REMINDER)[0].title == payload
 
 
-@known_issue("Control characters in text reach the terminal")
 @pytest.mark.parametrize("escape", ESCAPES)
 def test_control_characters_in_stored_text_are_not_sent_to_the_terminal(app_service, run_app, escape):
     app_service.create(REMINDER, title=f"before{escape}after", tags=[f"t{escape}"[:30]])

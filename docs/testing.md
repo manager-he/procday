@@ -5,11 +5,11 @@ uv run pytest                                  # everything; must pass before yo
 uv run pytest --cov                            # with line and branch coverage (settings in pyproject.toml)
 uv run pytest tests/unit/service               # one layer
 uv run pytest -rx                              # also list the known-issue tests and their issues
-uv run pytest --runxfail tests/integration/web # run known-issue tests as normal tests, to see why they fail
+uv run pytest --runxfail                      # run known-issue tests as normal tests, to see why they fail
 PROCDAY_TEST_MYSQL_URL=mysql+pymysql://user:pass@localhost:3306/test_db uv run pytest   # adds the MySQL cases
 ```
 
-The suite has about 1,040 tests: 1,024 pass, 14 are [known-issue tests](#known-issue-tests) that fail on purpose until their issue is fixed, and 4 MySQL cases are skipped unless a server is configured. No test sleeps, needs a server or the network, or depends on the wall clock or machine speed.
+The suite has about 1,070 tests: all pass, none is currently a [known-issue test](#known-issue-tests) (the mechanism stays for the next issue found), and 4 MySQL cases are skipped unless a server is configured. No test sleeps, needs a server or the network, or depends on the wall clock or machine speed.
 
 ## Goals
 
@@ -61,9 +61,11 @@ tests/
       test_keyboard.py             Ctrl+D / Ctrl+C at every level, :cancel, b, q, odd keystrokes
       test_hostile_input.py        hostile and extreme input; terminal escape sequences
     web/                         FastAPI TestClient on the real service
-      test_api.py                  every endpoint's happy path; frontend serving
+      test_api.py                  every endpoint's happy path; frontend serving; today
       test_validation.py           every bad request per endpoint is a 4xx and stores nothing
       test_security.py             CSRF, DNS rebinding, mass assignment, path traversal, 500s
+      test_confirmation.py         Confirm 01 over HTTP: 428, /confirmations, single-use tokens
+      test_assistant.py            the assistant endpoints with a scripted model
       test_contract.py, test_server.py
     mcp/                         a real FastMCP client in memory, both protocol eras
       test_server.py               tools, calls, approve / decline / no-elicitation
@@ -73,7 +75,7 @@ tests/
 ## Conventions
 
 - **Names are sentences** that state the rule: `test_a_token_works_only_once`, not `test_confirm_2`.
-- **Fixtures** (root `conftest.py`): `factory` (in-memory SQLite), `service` (user set up), `clock` (a `FixedClock` on Monday 2026-03-02 09:00 that a test moves with `clock.advance(...)`), `clocked_service`, `confirming_service` (fixed clock, confirmations on, as the console and MCP build it), and `sql_statements` (every SQL statement run). Persistence tests add `db_factory` and `db_owner`; console tests add `app_service`, `run_app`, and the `CTRL_D` / `CTRL_C` keys for scripts; web tests add `client` and `new_client`; MCP tests add `service` and `server`.
+- **Fixtures** (root `conftest.py`): `factory` (in-memory SQLite), `service` (user set up), `clock` (a `FixedClock` on Monday 2026-03-02 09:00 that a test moves with `clock.advance(...)`), `clocked_service`, `confirming_service` (fixed clock, confirmations on, as the console and MCP build it), and `sql_statements` (every SQL statement run). Persistence tests add `db_factory` and `db_owner`; console tests add `app_service`, `run_app`, and the `CTRL_D` / `CTRL_C` keys for scripts; web tests add `client`, `new_client`, and `local_client(app)` (the API serves only `localhost` / `127.0.0.1` hosts); MCP tests add `service` and `server`.
 - **Doubles, not mocks.** The model is `ScriptedModel`; time is `FixedClock`; console input is `ScriptedInput`. A test monkeypatches a function only to force an interleaving (`test_concurrency.py`) or count work (`test_recurrence_cost.py`), and it says why.
 - **Deterministic.** Cost is measured by counting date steps, not seconds. Races are forced with a barrier, not left to chance.
 - **Check the outcome, then the store.** A rejected call asserts both the error type and that nothing changed.
@@ -99,16 +101,16 @@ Each threat below is tested in the layer that must stop it, and again through a 
 | Broken ownership | get, update, delete, rename, and materialize across users; ids of another kind | persistence, service, web | Safe; the repository's `get` is unscoped by design, and `_load` checks the owner |
 | Mass assignment | `id`, `user_id`, `recurrence_id`, `completed_at`, `status` on create, `recurrence` on update | service, web, MCP | Safe: rejected, nothing stored |
 | Type confusion | Lists, dicts, bytes, bools, floats, and strings where other types belong | service, web, MCP | Safe: `InvalidInputError` / 422 |
-| Confirmation bypass | Guessed, reused, expired, foreign, and stale tokens; a model calling `confirm`; MCP state replay | service, assistant, console, MCP | Safe in the service: `confirm` re-asks the question and refuses if it changed, and ids are never reused; **open**: MCP state settles any tool (Low) |
+| Confirmation bypass | Guessed, reused, expired, foreign, and stale tokens; a model calling `confirm`; MCP state replay | service, assistant, console, MCP | Safe: `confirm` re-asks the question and refuses if it changed, ids are never reused, and an MCP request state settles only the tool that raised it |
 | Prompt injection | Instructions stored in a title; a model looping or bursting tool calls | assistant | Safe: deletes wait for the human; at most 16 calls run per reply |
 | Cross-site requests | Simple POSTs (text/plain, form, multipart, no type), CORS reads and preflights | web | Safe: no write without a JSON content type; no CORS grant |
-| DNS rebinding | Requests with a foreign `Host` | web | **Open** (High): any host is served |
+| DNS rebinding | Requests with a foreign `Host` | web | Safe: only `localhost` and `127.0.0.1` are served |
 | Path traversal | Encoded and double-encoded `..` paths out of the frontend folder; `--frontend` names | web | Safe |
-| Denial of service | Huge numbers, extreme dates, huge text, many tags, deep JSON, old series, concurrent lists | all | Safe in the service (limits on numbers, dates, text, and tags; calls run one at a time); **open**: deep JSON gives 500 (web) |
+| Denial of service | Huge numbers, extreme dates, huge text, many tags, deep JSON, old series, concurrent lists | all | Safe: limits on numbers, dates, text, and tags; calls run one at a time; deep JSON is a 422 |
 | Stored XSS | `javascript:` and `data:` links | service, web | Safe: only `http`, `https`, and `mailto` links |
-| Terminal injection | ANSI escapes in stored text shown by the console | console | **Open** (Medium) |
+| Terminal injection | ANSI escapes in stored text shown by the console | console | Safe: control characters are replaced on output |
 | Secrets and privacy in logs | DB password, item content, tokens, forged lines | persistence, service | Safe: password hidden, caller text logged with `repr` |
-| Unsafe defaults at startup | Console and MCP start with confirmations on; web binds 127.0.0.1; MCP refuses to start without a user | entry points | Safe |
+| Unsafe defaults at startup | Console, MCP, and web start with confirmations on; web binds 127.0.0.1; MCP refuses to start without a user | entry points | Safe |
 
 ## Coverage report
 
@@ -150,6 +152,6 @@ Testing found 22 problems. The 15 outside the presentation layer are fixed, and 
 - SQLite enforces foreign keys;
 - kinds print as their label and serialize as it.
 
-The 7 still open are in the presentation layer; [issues.md](../issues.md) lists them with a severity, a cause, a suggested fix, and their known-issue tests, plus one Low limit of the fix for concurrent calls (two programs on one database file).
+The 7 in the presentation layer are fixed too: the web API refuses foreign `Host` headers and answers deeply nested JSON with 422; a tag with a slash can be renamed on the web; an MCP request state settles only the tool that raised it; the console replaces terminal control characters, treats Ctrl+C like `:cancel` (and as quit at the main menu), and takes summary defaults from the service's today. [issues.md](../issues.md) keeps what is left: one Low limit of the fix for concurrent calls (two programs on one database file), and week and month defaults that the front ends still compute.
 
 The test suite also had problems of its own, now fixed: the MySQL cases errored without a local server and carried a hard-coded database password; `test_db.py` mixed five repositories in 450 lines; tests sat outside their layer (`test_console_app.py` at the integration root, a schema-upgrade test among the series tests); and several files kept private copies of the same clock and fixtures.

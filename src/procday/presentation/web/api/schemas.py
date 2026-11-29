@@ -12,6 +12,7 @@ from typing import Annotated, Any, List, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, PlainSerializer
 
+from procday.domain.assistant import AgentReply
 from procday.domain.item import (
     DEFAULT_PRIORITY,
     EVENT_STATUSES,
@@ -60,6 +61,11 @@ class EndDays(Out):
 class Progress(Out):
     finished: bool  # completed or missed
     overdue: bool  # unfinished, and its end date (or else start date) is before today
+
+
+# The service's today: frontends measure every "today" from it, never from the browser's clock.
+class TodayOut(BaseModel):
+    today: date
 
 
 # Users.
@@ -234,6 +240,10 @@ class RecordOut(StartDays):
     tags: List[str]
 
 
+# Any item, told apart by `kind`.
+ItemOut = Annotated[Union[TaskOut, EventOut, ReminderOut, RecordOut], Field(discriminator="kind")]
+
+
 # Reports and tags.
 AgendaEntry = Annotated[Union[TaskOut, EventOut], Field(discriminator="kind")]
 
@@ -283,3 +293,62 @@ class TagRename(In):
 
 class TagRenameOut(BaseModel):
     renamed: int
+
+
+# Confirmation (Confirm 01). A sensitive call answers 428 with a question instead of running; the frontend
+# asks the user and, on yes, posts the token to /api/confirmations. On no it does nothing.
+class PendingConfirmationOut(Out):
+    token: str
+    question: str
+
+
+class ConfirmationRequiredOut(BaseModel):
+    detail: str  # the question, so a generic error display still reads well
+    confirmation: PendingConfirmationOut
+
+
+class ConfirmIn(In):
+    token: str
+
+
+# What the confirmed call returns: the item it updated or deleted, or a tag rename's count.
+ConfirmedOut = Union[ItemOut, TagRenameOut]
+
+
+# Assistant (Assistant 01-04).
+class AssistantStatusOut(BaseModel):
+    available: bool  # false when the server was started without a model
+
+
+class AssistantMessageIn(In):
+    message: str
+    conversation_id: Optional[str] = Field(None, description="Leave out to start a new conversation.")
+
+
+class AssistantAnswerIn(In):
+    conversation_id: str
+    token: str
+    approve: bool
+
+
+class AssistantActionOut(BaseModel):
+    tool: str
+    ok: bool
+    error: Optional[str] = None
+
+
+class AgentReplyOut(BaseModel):
+    """The assistant's reply. When `pending` is set, nothing sensitive has run yet: ask the user its question
+    and send the answer to /api/assistant/confirmations."""
+
+    conversation_id: str
+    text: str
+    actions: List[AssistantActionOut]
+    pending: Optional[PendingConfirmationOut]
+
+    @classmethod
+    def of(cls, reply: AgentReply) -> "AgentReplyOut":
+        actions = [AssistantActionOut(tool=action.call.name, ok=action.result.ok, error=action.result.error)
+                   for action in reply.actions]
+        pending = PendingConfirmationOut.model_validate(reply.pending) if reply.pending else None
+        return cls(conversation_id=reply.conversation_id, text=reply.text, actions=actions, pending=pending)

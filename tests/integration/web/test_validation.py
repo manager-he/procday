@@ -6,7 +6,6 @@ from urllib.parse import quote
 import pytest
 from sqlalchemy import text
 
-from tests.known_issues import known_issue
 
 DAY = "2026-03-02"
 
@@ -152,7 +151,6 @@ def test_tags_with_url_special_characters_can_be_renamed(client, tag):
     assert response.json() == {"renamed": 1}
 
 
-@known_issue("Tags containing a slash cannot be renamed on the web")
 def test_a_tag_with_a_slash_can_be_renamed(client):
     client.post("/api/tasks", json={"title": "t", "tags": ["work/home"]})
     response = client.patch(f"/api/tags/{quote('work/home', safe='')}", json={"new_name": "work"})

@@ -15,12 +15,13 @@ The app is single-user, like the console: there is no login, and the server list
 uv run procday-web                    # ~/.procday/procday.db on http://127.0.0.1:8000
 uv run procday-web --dev              # in-memory database with the "Dev user" profile and sample data
 uv run procday-web --db ./procday.db  # a different database file
-uv run procday-web --frontend dark   # serve web/frontends/dark/dist instead of the default UI
-uv run procday-web --frontend ~/ui   # or any folder holding a build (or a dist/ inside it)
+uv run procday-web --frontend anime  # serve web/frontends/anime (no build step) instead of the default UI
+uv run procday-web --frontend ~/ui   # or any folder holding a frontend (or a dist/ inside it)
+uv run procday-web --model openai/gpt-5-mini   # turn on the assistant (default: $PROCDAY_MODEL)
 uv run procday-web --port 9000
 ```
 
-`--dev` and `--db` cannot be combined. `--frontend` defaults to `default`. Interactive API docs are at `/docs`. If the chosen frontend has been built (its `dist/index.html` exists), it is served at `/`; otherwise only the API is available. Logs go to `~/.procday/procday.log`.
+`--dev` and `--db` cannot be combined. `--frontend` defaults to `default`. The web app builds its service with confirmations on (Confirm 01), like the console and the MCP server. Interactive API docs are at `/docs`. A frontend with a build step (a `package.json` or a `dist/`) is served from its `dist/`; one without is served from its folder. If that folder has no `index.html` (for example, a frontend that was never built), only the API is available. Logs go to `~/.procday/procday.log`.
 
 `http://127.0.0.1:8000/docs` Swagger UI
 `http://127.0.0.1:8000/redoc` read-only documentation,
@@ -38,12 +39,14 @@ src/procday/
     ├── api/
     │   ├── schemas.py        # the HTTP contract: Pydantic input and output models
     │   ├── routes.py         # endpoints; each converts its input and makes one service call
-    │   ├── app.py            # create_app(service, frontend_dir): routes, error mapping, built frontend
+    │   ├── assistant.py      # assistant endpoints, and LockedAssistant (one call at a time)
+    │   ├── app.py            # create_app(service, frontend_dir, assistant): routes, errors, hosts, frontend
     │   └── contract.py       # renders the OpenAPI document every frontend is built from
     ├── openapi.json          # the shared contract; generated, never edited by hand
     └── frontends/            # no Python; see "Frontends" below
         ├── README.md         # the rules every frontend follows
-        ├── default/          # served when --frontend is left out
+        ├── default/          # served when --frontend is left out (React, built to dist/)
+        ├── anime/            # "Sakura Quest": one index.html, no build step
         └── <name>/           # any other theme or layout, selected with --frontend <name>
 scripts/export_openapi.py     # writes web/openapi.json
 ```
@@ -67,7 +70,10 @@ scripts/export_openapi.py     # writes web/openapi.json
 * **Outputs are read from domain objects.** Output models (`TaskOut`, `EventOut`, …) are built with `model_validate(domain_object)`. They never include `user_id`.
 * **Day counts come from the service.** `create_app` wraps the service in `TimedService`, so every item arrives decorated with `days_to_start`, `days_to_end`, `finished`, and `overdue`, computed by the service from its own clock. The web layer only copies them out.
 * **Choices come from the domain.** Status values, recurrence frequencies, and list choices are built from the domain and service constants, so the contract cannot drift from them.
-* **Errors are mapped in one place** (`app.py`).
+* **Errors are mapped in one place** (`app.py`), including `ConfirmationRequired`, which becomes a `428` carrying the service's question and token.
+* **Only this machine's names are served.** `TrustedHostMiddleware` accepts the `Host` headers `localhost` and `127.0.0.1` (any port) and answers others with 400, so a page that re-resolves its own domain to 127.0.0.1 (DNS rebinding) cannot reach the API.
+* **"Today" is the service's.** `GET /api/today` returns it; frontends measure "today", "tomorrow", and default periods from it, not from the browser's clock.
+* **The assistant is optional.** `create_app(..., assistant=...)` wraps it in `LockedAssistant`, because the assistant keeps conversations in memory and FastAPI runs endpoints on a thread pool.
 * **Endpoints are plain `def`**, because the service and SQLAlchemy are synchronous; FastAPI runs them in a thread pool.
 
 ## Conventions
@@ -91,7 +97,11 @@ scripts/export_openapi.py     # writes web/openapi.json
 | 409 | `ConflictError`: e.g. setting up the user twice | message string |
 | 422 | `InvalidInputError`: a service rule rejected a value | message string |
 | 422 | Request shape rejected before the service: unknown field, wrong JSON type, malformed date | FastAPI's list of `{loc, msg, type}` |
+| 428 | `ConfirmationRequired`: the call was held until the user says yes (see Confirmation) | the question, plus `confirmation: {token, question}` |
+| 503 | `ModelUnavailableError`: the assistant's model failed; nothing changed | message string |
 | 400 | any other `ProcdayError` | message string |
+| 422 | A request body nested too deeply to decode | message string |
+| 400 | A `Host` header other than `localhost` or `127.0.0.1` | plain text |
 
 ## Endpoints
 
@@ -105,6 +115,10 @@ All paths are under `/api`. Created items return `201`; deleting returns `200` w
 | POST | `/user` | `name`*, `email`, `address` | `UserOut`; 409 if the user exists |
 
 Item, report, and tag calls return 404 until the user is set up.
+
+| Method | Path | Result |
+|---|---|---|
+| GET | `/today` | `{today}`: the service's current date; works before setup too |
 
 ### Items
 
@@ -162,13 +176,40 @@ Recurring tasks and events behave as in the service:
 | Method | Path | Input | Result |
 |---|---|---|---|
 | GET | `/tags` | `kind` = `task` \| `event` \| `reminder` \| `record` (default all kinds) | `[{name, count}]` |
-| PATCH | `/tags/{name}` | body `{new_name}` | `{renamed}`: how many items carried the tag |
+| PATCH | `/tags/{name}` | body `{new_name}` | `{renamed}`: how many items carried the tag. `name` may contain `/` (sent as `%2F`) |
 
 ### Units
 
 | Method | Path | Input | Result |
 |---|---|---|---|
 | GET | `/units` | | `[{name, count}]`: record units, most used first |
+
+### Confirmation (Confirm 01)
+
+Deleting an item, editing a shared field of a recurring item, and renaming a tag into an existing tag answer `428` instead of running:
+
+```json
+{"detail": "Delete task 5 'Gym'?", "confirmation": {"token": "…", "question": "Delete task 5 'Gym'?"}}
+```
+
+Nothing has changed yet. Show the question; on yes, send the token:
+
+| Method | Path | Body | Result |
+|---|---|---|---|
+| POST | `/confirmations` | `{token}` | what the held call would have returned: the item (told apart by `kind`), or `{renamed}`. 404 when the token is unknown, used, or expired (after 5 minutes) |
+
+On no, do nothing; the held call expires.
+
+### Assistant (Assistant 01-04)
+
+| Method | Path | Body | Result |
+|---|---|---|---|
+| GET | `/assistant` | | `{available}`: false when the server has no model |
+| POST | `/assistant/messages` | `message`*, `conversation_id` (leave out to start one) | `AgentReplyOut`. 404 without a model or for an expired conversation; 503 when the model fails |
+| POST | `/assistant/confirmations` | `conversation_id`*, `token`*, `approve`* | `AgentReplyOut`: the assistant's report after the held change ran (yes) or was dropped (no) |
+| DELETE | `/assistant/conversations/{id}` | | 204; unknown ids are ignored |
+
+`AgentReplyOut` is `{conversation_id, text, actions: [{tool, ok, error}], pending}`. When `pending` is `{token, question}`, a sensitive change is waiting: ask the user and answer with `/assistant/confirmations`. Sending a new message instead declines it. Refresh the UI after a reply whose `actions` are not empty.
 
 ## Changing the API
 
@@ -182,15 +223,18 @@ Recurring tasks and events behave as in the service:
 
 Frontends are plug-ins: each folder in `web/frontends/` is a complete, independent UI, and a new theme or layout is a new folder, never a backend change. The rules every frontend follows are in [frontends/README.md](../src/procday/presentation/web/frontends/README.md); in short:
 
-* **Self-contained.** Its own `package.json`, lockfile, `node_modules/`, sources, and `SPEC.md`; nothing shared with other frontends.
-* **Rebuildable from two files.** Its `SPEC.md` (pages, features, look and feel, in plain language) and the shared `web/openapi.json`. API types are generated from the contract, so an API change shows up as a compile error rather than a silent bug.
+* **Self-contained.** Its own sources and `SPEC.md` (and, with a build step, its own `package.json`, lockfile, and `node_modules/`); nothing shared with other frontends.
+* **Rebuildable from two files.** Its `SPEC.md` (pages, features, look and feel, in plain language) and the shared `web/openapi.json`. A frontend with a build step generates API types from the contract, so an API change shows up as a compile error rather than a silent bug.
 * **HTTP only.** It calls same-origin `/api/...`. During development its dev server forwards `/api` to port 8000.
-* **Builds to its own `dist/`.** `procday-web --frontend <name>` serves `frontends/<name>/dist/` at `/`. Paths without a file extension outside `/api` are answered with `index.html`, so the frontend can route on the client (`/tasks/3`) without the backend knowing its pages.
+* **Served as static files.** `procday-web --frontend <name>` serves `frontends/<name>/dist/` for a frontend with a build step, or the folder itself for one without. Paths without a file extension outside `/api` are answered with `index.html`, so the frontend can route on the client (`/tasks/3`) without the backend knowing its pages. Pages are sent with `Cache-Control: no-cache`, so after switching `--frontend` the browser revalidates (a `304` in the log just means "unchanged") instead of showing the previous UI from its cache.
 * **First launch.** On `GET /api/user` → 404 it shows a setup screen and calls `POST /api/user`.
 * **Errors.** It shows `detail` when it is a string, and each entry's `msg` when it is a list.
+* **The server decides.** "Today" comes from `/api/today`; a `428` is answered by showing the server's question and posting its token to `/api/confirmations`.
 * **Local tools only.** Nothing is installed globally; `node_modules/` and `dist/` are git-ignored, and frontend sources and `node_modules` are excluded from the Python wheel.
 
 The `default` frontend ([frontends/default/](../src/procday/presentation/web/frontends/default/), specified by its [SPEC.md](../src/procday/presentation/web/frontends/default/SPEC.md)) uses Vite + React + TypeScript + Tailwind, TanStack Query for data, and `openapi-fetch` with types generated from the contract on every `npm run dev` / `npm run build`. Another frontend may use any stack that follows the rules.
+
+The `anime` frontend ([frontends/anime/](../src/procday/presentation/web/frontends/anime/), [SPEC.md](../src/procday/presentation/web/frontends/anime/SPEC.md)) is the lightweight alternative: one `index.html` of plain HTML, CSS, and JavaScript, with no build step, no libraries, and no network access beyond `/api`. It is meant to be copied and changed by people without a coding background, with or without an AI assistant, so it is split into marked sections from "change freely" (theme, settings, pages) to "do not edit" (the API client, which handles errors, confirmation, and refreshing). Edit the file and reload the browser.
 
 ## Development
 
@@ -204,7 +248,7 @@ npm run build                             # writes dist/, served by procday-web 
 
 ## New Theme or Layout
 
-Create `frontends/<name>/` with a `SPEC.md`, build it from that and `web/openapi.json`, run `npm run build`, and start `uv run procday-web --frontend <name>`. To change an existing frontend when requirements change, edit its `SPEC.md` (and re-export `openapi.json` if the API changed), then regenerate it.
+Create `frontends/<name>/` with a `SPEC.md`, build it from that and `web/openapi.json`, run `npm run build` if it has a build step, and start `uv run procday-web --frontend <name>`. For a quick custom look, copy `frontends/anime/` and edit its `index.html`. To change an existing frontend when requirements change, edit its `SPEC.md` (and re-export `openapi.json` if the API changed), then regenerate it.
 
 ---
 
@@ -213,8 +257,12 @@ Create `frontends/<name>/` with a `SPEC.md`, build it from that and `web/openapi
 * [tests/integration/web/test_api.py](../tests/integration/web/test_api.py) drives the real app with FastAPI's `TestClient` on an in-memory SQLite service. It covers first-launch setup, the task lifecycle (including partial update and clearing), input errors, recurring tasks, events and the agenda, reminders, records and the monthly overview, the weekly summary, tags, dev mode across request threads, serving a built frontend, and answering client-side routes with `index.html` while missing assets and unknown `/api` paths stay 404.
 * [tests/integration/web/test_validation.py](../tests/integration/web/test_validation.py) sends every kind of bad request to every endpoint and checks each is a 4xx that stores nothing.
 * [tests/integration/web/test_security.py](../tests/integration/web/test_security.py) covers cross-site requests, the `Host` header, mass assignment, path traversal into the frontend folder, and requests that must not be a 500 (see [testing.md](testing.md#security-testing)).
+* [tests/integration/web/test_confirmation.py](../tests/integration/web/test_confirmation.py) covers Confirm 01 over HTTP: the `428` shape, confirming deletes of every kind, series edits, and tag merges, and single-use tokens.
+* [tests/integration/web/test_assistant.py](../tests/integration/web/test_assistant.py) drives the assistant endpoints with a scripted model: availability, tool runs, answering a pending confirmation, ending a conversation, and a failing model.
 * [tests/integration/web/test_contract.py](../tests/integration/web/test_contract.py) checks that `web/openapi.json` matches the API.
-* [tests/integration/web/test_server.py](../tests/integration/web/test_server.py) checks how `--frontend` picks the folder to serve.
+* [tests/integration/web/test_server.py](../tests/integration/web/test_server.py) checks how `--frontend` picks the folder to serve, including a frontend with no build step and an unbuilt one with a build step (never served from its sources).
+
+Web tests call the app as `http://127.0.0.1:8000` (`local_client` in the web `conftest.py`), because the API refuses other `Host` headers, including the test client's default `testserver`.
 * [tests/unit/test_architecture.py](../tests/unit/test_architecture.py) checks the import rules above.
 
 The in-memory SQLite database uses one shared connection (`StaticPool` in [factory.py](../src/procday/persistence/factory.py)). Without it, each request thread of the web server would open its own empty in-memory database in `--dev` mode.

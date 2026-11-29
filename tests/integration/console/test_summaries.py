@@ -5,7 +5,6 @@ from decimal import Decimal
 
 from procday.domain.kinds import RECORD, TASK
 from procday.service.service import Service
-from tests.known_issues import known_issue
 
 
 def test_weekly_summary_lists_completed_and_unfinished_tasks(app_service, run_app):
@@ -39,7 +38,6 @@ def test_monthly_overview_defaults_to_last_month(app_service, run_app):
     ]
 
 
-@known_issue("Console summaries use the system date")
 def test_summary_defaults_come_from_the_service_today(run_app, factory, clock):
     """On a service whose today is 2026-03-02, the default week and month follow that day."""
     service = Service(factory, clock=clock)

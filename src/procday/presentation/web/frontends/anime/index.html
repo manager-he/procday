@@ -1,0 +1,1031 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffd6e7">
+<title>ProcDay · Sakura Quest</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌸</text></svg>">
+<!--
+  ProcDay "Sakura Quest": an anime-style frontend in ONE file. No build step, no libraries, no internet.
+  Open it with:  uv run procday-web --dev --frontend anime
+
+  How this file is organised (edit from the top; the lower a section is, the less you should need to touch it):
+    1. THEME      colours, fonts, shapes                       → change freely
+    2. STYLES     how each piece looks                          → change freely
+    3. LAYOUT     the page skeleton                             → change with care (keep the ids)
+    4. SETTINGS   words, pages, icons, the mascot's lines       → change freely
+    5. PAGES      one function per page, returns html`...`     → add or edit pages here
+    6. PIECES     small reusable bits (item rows, forms)       → edit to change how items look
+    7. ACTIONS    what buttons and forms do                     → add a button's behaviour here
+    8. CORE       API client, dialogs, router, start-up         → do not edit
+
+  Three rules keep it working:
+    * Build HTML only with html`...`. It escapes every ${value}, so text typed by the user can never break the page.
+    * Give a button data-action="name" (plus data-* details) and add `name` to ACTIONS; never use onclick="...".
+    * Read with get(path, query) and change data with change(method, path, body, message). Nothing else talks
+      to the server. The server decides everything (what is overdue, the order of lists, what needs a "yes"),
+      so a page only shows what it gets back. The API is listed at http://127.0.0.1:8000/docs.
+-->
+<style>
+/* ============================================================================================ */
+/* 1. THEME — colours, fonts, shapes. Change these values to restyle everything at once.        */
+/* ============================================================================================ */
+:root {
+  --sky-top: #ffd6e7;        /* background gradient, top */
+  --sky-bottom: #e4dcff;     /* background gradient, bottom */
+  --paper: #fffafc;          /* cards and dialogs */
+  --paper-soft: #fff0f6;     /* inputs, quiet areas */
+  --ink: #2b2140;            /* outlines and main text */
+  --ink-soft: #6f6487;       /* secondary text */
+  --accent: #ff5fa2;         /* buttons, highlights */
+  --accent-ink: #ffffff;     /* text on the accent colour */
+  --accent-2: #8f7bff;       /* second highlight (EXP bar, links) */
+  --danger: #e5484d;
+  --task: #ff5fa2;           /* one colour per item kind */
+  --event: #3fb8ff;
+  --reminder: #ffb020;
+  --record: #2fc28b;
+  --petal: #ffb7d5;
+  --font: ui-rounded, "Hiragino Maru Gothic ProN", "Arial Rounded MT Bold", "Nunito", system-ui, sans-serif;
+  --radius: 18px;
+  --outline: 2.5px;          /* manga-panel outline thickness */
+  --pop: 4px;                /* offset of the hard shadow under cards and buttons */
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --sky-top: #1b1640;
+    --sky-bottom: #3a1f4f;
+    --paper: #251d44;
+    --paper-soft: #2f2654;
+    --ink: #f4ecff;
+    --ink-soft: #b9acd9;
+    --accent: #ff7ab6;
+    --accent-ink: #1b1640;
+    --accent-2: #a898ff;
+    --petal: #ff9ccc;
+    color-scheme: dark;
+  }
+}
+
+/* ============================================================================================ */
+/* 2. STYLES — how each piece looks.                                                             */
+/* ============================================================================================ */
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; min-height: 100dvh; font: 15px/1.5 var(--font); color: var(--ink);
+  background: linear-gradient(180deg, var(--sky-top), var(--sky-bottom)) fixed;
+  padding-bottom: calc(84px + env(safe-area-inset-bottom));
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+a { color: var(--accent-2); }
+.hidden { display: none !important; }
+
+/* Header: the mascot and its speech bubble. */
+.top { display: flex; align-items: center; gap: 12px; max-width: 980px; margin: 0 auto;
+  padding: calc(14px + env(safe-area-inset-top)) 16px 8px; }
+.mascot { width: 64px; height: 64px; flex: none; animation: bob 3s ease-in-out infinite; }
+.bubble { position: relative; background: var(--paper); border: var(--outline) solid var(--ink);
+  border-radius: var(--radius); padding: 8px 14px; box-shadow: var(--pop) var(--pop) 0 var(--ink); font-weight: 700; }
+.bubble::before { content: ""; position: absolute; left: -11px; top: 50%; width: 16px; height: 16px; background: var(--paper);
+  border-left: var(--outline) solid var(--ink); border-bottom: var(--outline) solid var(--ink); transform: translateY(-50%) rotate(45deg); }
+.bubble small { display: block; font-weight: 500; color: var(--ink-soft); }
+
+/* Navigation: a bottom tab bar on phones, pill tabs under the header on wide screens. */
+.nav { position: fixed; inset: auto 0 0 0; z-index: 20; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
+  background: var(--paper); border-top: var(--outline) solid var(--ink); padding-bottom: env(safe-area-inset-bottom); }
+.nav a { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 2px; font-size: 11px;
+  font-weight: 700; color: var(--ink-soft); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav a .icon { font-size: 21px; line-height: 1; transition: transform .15s; }
+.nav a[aria-current="page"] { color: var(--accent); }
+.nav a[aria-current="page"] .icon { transform: translateY(-2px) scale(1.15); }
+@media (min-width: 760px) {
+  body { padding-bottom: 32px; }
+  .nav { position: static; display: flex; justify-content: center; gap: 8px; background: none; border: 0; padding: 4px 16px 0; }
+  .nav a { flex-direction: row; gap: 6px; font-size: 14px; padding: 7px 14px; border-radius: 999px;
+    border: var(--outline) solid transparent; }
+  .nav a .icon { font-size: 17px; }
+  .nav a[aria-current="page"] { background: var(--paper); border-color: var(--ink); box-shadow: 3px 3px 0 var(--ink); color: var(--ink); }
+  .nav a[aria-current="page"] .icon { transform: none; }
+}
+
+main { max-width: 980px; margin: 0 auto; padding: 12px 16px; }
+main[aria-busy="true"] { opacity: .6; transition: opacity .2s; }
+.page-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 8px 0 14px; }
+.page-title h1 { margin: 0; font-size: 26px; letter-spacing: -.01em; }
+.page-title p { margin: 0; color: var(--ink-soft); }
+.grid { display: grid; gap: 16px; }
+.grid > * { min-width: 0; }  /* let columns shrink to the screen instead of overflowing it */
+@media (min-width: 760px) { .grid.two { grid-template-columns: 3fr 2fr; align-items: start; } }
+
+/* Cards: manga panels with a thick outline and a hard shadow. */
+.card { background: var(--paper); border: var(--outline) solid var(--ink); border-radius: var(--radius);
+  box-shadow: var(--pop) var(--pop) 0 var(--ink); padding: 14px 16px; }
+.card h2 { margin: 0 0 8px; font-size: 17px; display: flex; align-items: center; gap: 8px; }
+.card h2 .count { margin-left: auto; font-size: 12px; background: var(--paper-soft); border-radius: 999px; padding: 1px 9px; }
+.card + .card { margin-top: 16px; }
+.empty { text-align: center; color: var(--ink-soft); padding: 18px 8px; }
+.empty .big { font-size: 34px; display: block; }
+
+/* Buttons. */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; padding: 0 16px;
+  border: var(--outline) solid var(--ink); border-radius: 999px; background: var(--paper); font-weight: 800; cursor: pointer;
+  box-shadow: 3px 3px 0 var(--ink); transition: transform .08s, box-shadow .08s; }
+.btn:active { transform: translate(3px, 3px); box-shadow: 0 0 0 var(--ink); }
+.btn.primary { background: var(--accent); color: var(--accent-ink); }
+.btn.danger { color: var(--danger); }
+.btn.small { min-height: 32px; padding: 0 12px; font-size: 13px; }
+.btn.icon-only { width: 40px; padding: 0; }
+.btn:disabled { opacity: .5; pointer-events: none; }
+.row-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+/* Item rows. */
+.items { list-style: none; margin: 0; padding: 0; }
+.item { display: flex; gap: 10px; align-items: flex-start; padding: 10px 2px; border-top: 1.5px dashed color-mix(in srgb, var(--ink) 18%, transparent); }
+.item:first-child { border-top: 0; }
+.item .dot { width: 12px; height: 12px; margin-top: 5px; border-radius: 50%; border: 2px solid var(--ink); flex: none; }
+.item .body { flex: 1; min-width: 0; }
+.item .title { background: none; border: 0; padding: 0; text-align: left; font-weight: 700; cursor: pointer; overflow-wrap: anywhere; }
+.item.finished .title { text-decoration: line-through; color: var(--ink-soft); }
+.item .meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 13px; color: var(--ink-soft); }
+.item .meta .late { color: var(--danger); font-weight: 700; }
+.item .value { font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tag { font-size: 12px; padding: 0 8px; border-radius: 999px; background: var(--paper-soft); border: 1.5px solid color-mix(in srgb, var(--ink) 25%, transparent); }
+.badge { font-size: 11px; font-weight: 800; padding: 0 7px; border-radius: 6px; border: 1.5px solid var(--ink); }
+.kind-task .dot { background: var(--task); }
+.kind-event .dot { background: var(--event); }
+.kind-reminder .dot { background: var(--reminder); }
+.kind-record .dot { background: var(--record); }
+.check { appearance: none; width: 24px; height: 24px; margin: 0; flex: none; border: var(--outline) solid var(--ink);
+  border-radius: 8px; background: var(--paper); cursor: pointer; display: grid; place-items: center; }
+.check:checked { background: var(--accent); }
+.check:checked::after { content: "✓"; color: var(--accent-ink); font-weight: 900; font-size: 15px; }
+.group-title { margin: 14px 0 2px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-soft); }
+.group-title.late { color: var(--danger); }
+
+/* EXP bar and stat tiles. */
+.exp { height: 16px; border: var(--outline) solid var(--ink); border-radius: 999px; background: var(--paper-soft); overflow: hidden; }
+.exp > span { display: block; height: 100%; background: repeating-linear-gradient(45deg, var(--accent-2), var(--accent-2) 10px, var(--accent) 10px, var(--accent) 20px); }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; }
+.stat { text-align: center; padding: 10px; }
+.stats > .card { margin: 0; }
+.stat b { display: block; font-size: 26px; font-variant-numeric: tabular-nums; }
+.stat span { font-size: 13px; color: var(--ink-soft); }
+
+/* Forms. */
+.quick { display: flex; gap: 8px; margin-top: 10px; }
+.quick .input { flex: 1; min-width: 0; }
+.field { display: grid; gap: 4px; font-size: 13px; font-weight: 700; color: var(--ink-soft); }
+.input { width: 100%; min-height: 42px; padding: 8px 12px; border: var(--outline) solid var(--ink); border-radius: 12px;
+  background: var(--paper-soft); color: var(--ink); font-weight: 500; font-size: 16px; }
+.input:focus { outline: 3px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 1px; }
+textarea.input { min-height: 72px; resize: vertical; }
+.form-grid { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.form-grid .input { min-width: 0; }
+.form-grid .wide { grid-column: 1 / -1; }
+
+/* Dialogs: a centred panel on wide screens, a bottom sheet on phones. */
+dialog { width: min(560px, 100%); max-height: 92dvh; margin: auto auto 0; padding: 0; border: var(--outline) solid var(--ink);
+  border-radius: 24px 24px 0 0; background: var(--paper); color: var(--ink); box-shadow: 0 0 0 var(--ink); }
+dialog::backdrop { background: rgb(30 20 50 / .45); backdrop-filter: blur(2px); }
+dialog[open] { animation: rise .22s ease-out; }
+@media (min-width: 760px) { dialog { margin: auto; border-radius: 24px; box-shadow: 6px 6px 0 var(--ink); } }
+.dialog-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 18px 6px; }
+.dialog-head h2 { margin: 0; font-size: 19px; }
+.dialog-body { padding: 8px 18px 14px; overflow: auto; }
+.dialog-foot { display: flex; gap: 8px; align-items: center; padding: 12px 18px calc(14px + env(safe-area-inset-bottom));
+  border-top: 1.5px dashed color-mix(in srgb, var(--ink) 25%, transparent); }
+.dialog-foot .spacer { flex: 1; }
+
+/* Assistant chat. */
+.chat-fab { position: fixed; right: 16px; bottom: calc(92px + env(safe-area-inset-bottom)); z-index: 25; width: 60px; height: 60px;
+  border-radius: 50%; border: var(--outline) solid var(--ink); background: var(--paper); box-shadow: 3px 3px 0 var(--ink); cursor: pointer; padding: 4px; }
+@media (min-width: 760px) { .chat-fab { bottom: 24px; right: 24px; } }
+.chat { display: flex; flex-direction: column; gap: 8px; min-height: 36dvh; }
+.chat p { margin: 0; max-width: 85%; padding: 8px 12px; border-radius: 16px; border: 2px solid var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat .you { align-self: flex-end; background: var(--accent); color: var(--accent-ink); }
+.chat .them { align-self: flex-start; background: var(--paper-soft); }
+.chat .oops { align-self: flex-start; color: var(--danger); border-style: dashed; }
+
+/* Toasts: speech bubbles near the top. */
+.toasts { position: fixed; top: calc(12px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 50;
+  display: grid; gap: 8px; width: min(420px, calc(100% - 32px)); pointer-events: none; }
+.toast { background: var(--paper); border: var(--outline) solid var(--ink); border-radius: 16px; padding: 10px 14px;
+  box-shadow: 3px 3px 0 var(--ink); font-weight: 700; animation: rise .25s ease-out; }
+.toast.error { border-color: var(--danger); color: var(--danger); box-shadow: 3px 3px 0 var(--danger); }
+
+/* Falling sakura petals (turned off for people who prefer less motion). */
+.petals { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 0; }
+.petal { position: absolute; top: -20px; width: 12px; height: 10px; background: var(--petal); border-radius: 12px 1px 12px 1px;
+  opacity: .75; animation: fall linear infinite; }
+.top, main { position: relative; z-index: 1; }
+@media (prefers-reduced-motion: reduce) { .petals { display: none; } .mascot { animation: none; } }
+
+@keyframes fall { to { transform: translate(var(--drift), 110vh) rotate(540deg); } }
+@keyframes bob { 50% { transform: translateY(-4px); } }
+@keyframes rise { from { transform: translateY(12px); opacity: 0; } }
+</style>
+</head>
+<body>
+<!-- ============================================================================================ -->
+<!-- 3. LAYOUT — the page skeleton. The code finds these parts by id; keep the ids.                -->
+<!-- ============================================================================================ -->
+<div class="petals" id="petals" aria-hidden="true"></div>
+<header class="top">
+  <svg class="mascot" id="mascot" viewBox="0 0 64 64" aria-hidden="true"></svg>
+  <div class="bubble" id="greeting">Loading…</div>
+</header>
+<nav class="nav" id="nav" aria-label="Pages"></nav>
+<main id="main"></main>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<button class="chat-fab hidden" id="chat-fab" type="button" data-action="open-chat" aria-label="Ask the assistant"></button>
+<dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+<dialog id="confirm" aria-labelledby="confirm-title"></dialog>
+
+<script>
+"use strict";
+
+// ============================================================================================
+// 4. SETTINGS — words, pages, icons, and the mascot's lines. Change freely.
+// ============================================================================================
+const SETTINGS = {
+  appName: "Sakura Quest",
+  mascotName: "Mochi",
+  petals: 14,                      // how many falling petals; 0 turns them off
+  // Pages in menu order. Remove a line to hide a page; `id` must match a function in PAGES.
+  pages: [
+    { id: "today",    icon: "🌸", label: "Today" },
+    { id: "quests",   icon: "⚔️", label: "Quests" },
+    { id: "schedule", icon: "📅", label: "Schedule" },
+    { id: "memos",    icon: "📝", label: "Memos" },
+    { id: "stats",    icon: "📊", label: "Stats" },
+    { id: "recap",    icon: "⭐", label: "Recap" },
+  ],
+  // What each item kind is called on screen.
+  names: { task: "Quest", event: "Episode", reminder: "Memo", record: "Stat" },
+  greetings: { morning: "Good morning", afternoon: "Good afternoon", evening: "Good evening" },
+  cheers: ["Let's clear some quests! ✨", "You've got this! 💪", "One step at a time 🌱", "Today's episode starts now 🎬"],
+  messages: {
+    taskDone: "Quest cleared! ✨", taskReopened: "Quest is back on the board.", saved: "Saved!", added: "Added!",
+    deleted: "Gone with the wind 🍃", memoDone: "Memo done ✓", memoReopened: "Memo reopened.",
+  },
+};
+
+// ============================================================================================
+// 5. PAGES — one async function per page. Each one reads what it needs with get() and returns
+//    html`...`. The server already sorted and classified everything; just show it.
+// ============================================================================================
+const PAGES = {
+  async today() {
+    const [agenda, due, memos, week] = await Promise.all([
+      get("/api/reports/agenda", { start: TODAY, end: TODAY }),
+      get("/api/tasks", { start: TODAY, end: TODAY, by: "deadline", status: "todo" }),
+      get("/api/reminders"),
+      get("/api/reports/weekly-summary"),
+    ]);
+    const scheduled = new Set(agenda.map((item) => `${item.kind}:${item.id}`));
+    const dueOnly = due.filter((task) => !scheduled.has(`task:${task.id}`));
+    return html`
+      ${pageTitle("Today's episode", longDate(TODAY))}
+      <div class="grid two">
+        <div>
+          <section class="card">
+            <h2>🎬 Schedule <span class="count">${agenda.length}</span></h2>
+            ${itemList(agenda, "Nothing scheduled. A free day! ☁️")}
+            <form class="quick" data-form="quick-task" data-date="${TODAY}">
+              <input class="input" name="title" placeholder="New quest for today…" aria-label="New quest for today" autocomplete="off">
+              <button class="btn primary" type="submit">Add</button>
+            </form>
+          </section>
+        </div>
+        <div>
+          <section class="card">
+            <h2>⭐ Weekly EXP</h2>
+            ${expBar(week)}
+          </section>
+          <section class="card">
+            <h2>⏰ Due today <span class="count">${dueOnly.length}</span></h2>
+            ${itemList(dueOnly, "No deadlines today.")}
+          </section>
+          <section class="card">
+            <h2>📝 Memos <span class="count">${memos.length}</span></h2>
+            ${itemList(memos.slice(0, 5), "No open memos.")}
+          </section>
+        </div>
+      </div>`;
+  },
+
+  async quests() {
+    const tasks = await get("/api/tasks", { status: "todo", include_undated: true, include_past_unfinished: true });
+    return html`
+      ${pageTitle("Quest board", `${tasks.length} open`, newButton("task"))}
+      <section class="card">
+        <form class="quick" data-form="quick-task">
+          <input class="input" name="title" placeholder="A new quest…" aria-label="New quest" autocomplete="off">
+          <button class="btn primary" type="submit">Add</button>
+        </form>
+        ${tasks.length ? groupTasks(tasks).map(({ title, late, items }) => html`
+          <h3 class="group-title ${late ? "late" : ""}">${title}</h3>
+          ${itemList(items)}`) : empty("🏆", "Every quest is cleared!")}
+      </section>`;
+  },
+
+  async schedule() {
+    const start = addDays(TODAY, STATE.scheduleOffset);
+    const days = await get("/api/reports/daily-agenda", { start, end: addDays(start, 6) });
+    return html`
+      ${pageTitle("Schedule", `${shortDate(start)} – ${shortDate(addDays(start, 6))}`, html`
+        <div class="row-actions">
+          <button class="btn icon-only" data-action="shift" data-key="scheduleOffset" data-by="-7" aria-label="Previous week">◀</button>
+          <button class="btn small" data-action="shift" data-key="scheduleOffset" data-by="0">Today</button>
+          <button class="btn icon-only" data-action="shift" data-key="scheduleOffset" data-by="7" aria-label="Next week">▶</button>
+          ${newButton("event")}
+        </div>`)}
+      ${days.map((day) => html`
+        <section class="card">
+          <h2>${dayName(day.day)} <span class="count">${day.entries.length}</span></h2>
+          ${itemList(day.entries, "Free ☁️")}
+        </section>`)}`;
+  },
+
+  async memos() {
+    const memos = await get("/api/reminders", { include_finished: STATE.showFinished });
+    return html`
+      ${pageTitle("Memos", "Little things not to forget", html`
+        <div class="row-actions">
+          <button class="btn small" data-action="toggle-finished">${STATE.showFinished ? "Hide done" : "Show done"}</button>
+          ${newButton("reminder")}
+        </div>`)}
+      <section class="card">${itemList(memos, "No memos. Your mind is clear! 🍵")}</section>`;
+  },
+
+  async stats() {
+    const { year, month } = shiftMonth(TODAY, STATE.monthOffset);
+    const range = monthRange(year, month);
+    const [overview, records] = await Promise.all([
+      get("/api/reports/monthly-overview", { year, month }),
+      get("/api/records", { ...range, order: "newest" }),
+    ]);
+    const totals = Object.entries(overview.totals_by_unit);
+    return html`
+      ${pageTitle("Stats", monthName(year, month), html`
+        <div class="row-actions">
+          <button class="btn icon-only" data-action="shift" data-key="monthOffset" data-by="-1" aria-label="Previous month">◀</button>
+          <button class="btn icon-only" data-action="shift" data-key="monthOffset" data-by="1" aria-label="Next month">▶</button>
+          ${newButton("record")}
+        </div>`)}
+      <div class="stats">
+        <div class="card stat"><b>${overview.record_count}</b><span>records</span></div>
+        ${totals.map(([unit, total]) => html`<div class="card stat"><b>${formatNumber(total)}</b><span>${unit}</span></div>`)}
+      </div>
+      ${overview.tag_totals.length ? html`
+        <section class="card" style="margin-top:16px">
+          <h2>🏷️ By tag</h2>
+          <ul class="items">${overview.tag_totals.map((row) => html`
+            <li class="item"><span class="body">${row.tag || "(no tag)"}</span>
+              <span class="value">${formatNumber(row.total)} ${row.unit}</span></li>`)}</ul>
+        </section>` : ""}
+      <section class="card" style="margin-top:16px">
+        <h2>📜 Log</h2>
+        ${itemList(records, "Nothing logged this month.")}
+      </section>`;
+  },
+
+  async recap() {
+    const reference = addDays(TODAY, STATE.recapOffset);
+    const week = await get("/api/reports/weekly-summary", { reference_date: reference });
+    return html`
+      ${pageTitle("Weekly recap", `${shortDate(week.week_start)} – ${shortDate(week.week_end)}`, html`
+        <div class="row-actions">
+          <button class="btn icon-only" data-action="shift" data-key="recapOffset" data-by="-7" aria-label="Previous week">◀</button>
+          <button class="btn icon-only" data-action="shift" data-key="recapOffset" data-by="7" aria-label="Next week">▶</button>
+        </div>`)}
+      <section class="card">${expBar(week)}</section>
+      <section class="card">
+        <h2>🏆 Cleared <span class="count">${week.completed_count}</span></h2>
+        ${itemList(week.completed_tasks, "No quests cleared yet this week.")}
+      </section>
+      <section class="card">
+        <h2>🌱 Still open <span class="count">${week.unfinished_count}</span></h2>
+        ${itemList(week.unfinished_tasks, "Nothing left over!")}
+      </section>`;
+  },
+};
+
+// Page state that survives re-renders (which week, which month, filters).
+const STATE = { scheduleOffset: 0, monthOffset: 0, recapOffset: 0, showFinished: false };
+
+// ============================================================================================
+// 6. PIECES — small reusable bits of HTML.
+// ============================================================================================
+function pageTitle(title, subtitle, actions = "") {
+  return html`<div class="page-title"><div><h1>${title}</h1><p>${subtitle}</p></div>${actions}</div>`;
+}
+
+function newButton(kind) {
+  return html`<button class="btn primary small" data-action="new" data-kind="${kind}">＋ ${SETTINGS.names[kind]}</button>`;
+}
+
+function empty(icon, text) {
+  return html`<p class="empty"><span class="big">${icon}</span>${text}</p>`;
+}
+
+function itemList(items, emptyText = "Nothing here.") {
+  return items.length ? html`<ul class="items">${items.map(itemRow)}</ul>` : empty("🌸", emptyText);
+}
+
+/** One item of any kind. The server's fields (finished, overdue) decide how it looks. */
+function itemRow(item) {
+  const finished = item.finished ? "finished" : "";
+  const lead = item.kind === "task" || item.kind === "reminder"
+    ? html`<input class="check" type="checkbox" ${item.finished ? "checked" : ""} data-action="toggle"
+         data-kind="${item.kind}" data-id="${item.id}" aria-label="Done: ${item.title}">`
+    : html`<span class="dot" aria-hidden="true"></span>`;
+  return html`
+    <li class="item kind-${item.kind} ${finished}">
+      ${lead}
+      <div class="body">
+        <button class="title" data-action="edit" data-kind="${item.kind}" data-id="${item.id}">${item.title}</button>
+        <div class="meta">${itemMeta(item)}</div>
+      </div>
+      ${item.kind === "record" ? html`<span class="value">${formatNumber(item.value)} ${item.unit}</span>` : ""}
+    </li>`;
+}
+
+function itemMeta(item) {
+  const bits = [];
+  if (item.kind === "task") {
+    if (item.priority < 4) bits.push(html`<span class="badge">P${item.priority}</span>`);
+    if (item.target_date) bits.push(html`<span>📍 ${when(item.target_date, item.target_time)}</span>`);
+    if (item.ddl_date) bits.push(html`<span class="${item.overdue ? "late" : ""}">⏰ ${when(item.ddl_date, item.ddl_time)}</span>`);
+    if (item.recurrence_id) bits.push(html`<span title="Repeats">🔁</span>`);
+  } else if (item.kind === "event") {
+    bits.push(html`<span>🕒 ${timeRange(item)}</span>`);
+    if (item.status !== "todo") bits.push(html`<span class="badge">${item.status}</span>`);
+    if (item.location) bits.push(html`<span>📍 ${item.location}</span>`);
+    if (isWebLink(item.link)) bits.push(html`<a href="${item.link}" target="_blank" rel="noopener noreferrer">🔗 link</a>`);
+    if (item.recurrence_id) bits.push(html`<span title="Repeats">🔁</span>`);
+  } else if (item.kind === "reminder") {
+    if (item.begin_date) bits.push(html`<span class="${item.overdue ? "late" : ""}">🔔 ${when(item.begin_date, item.begin_time)}</span>`);
+  } else if (item.kind === "record") {
+    bits.push(html`<span>${shortDate(item.record_date)}</span>`);
+  }
+  if (item.description) bits.push(html`<span>${item.description}</span>`);
+  item.tags.forEach((tag) => bits.push(html`<span class="tag">#${tag}</span>`));
+  return bits;
+}
+
+/** Tasks in groups, keeping the server's order inside each group. */
+function groupTasks(tasks) {
+  const groups = [
+    { title: "Overdue", late: true, items: [] }, { title: "Today", items: [] },
+    { title: "This week", items: [] }, { title: "Later", items: [] }, { title: "Someday", items: [] },
+  ];
+  for (const task of tasks) {
+    const days = task.days_to_start ?? task.days_to_end;
+    const index = task.overdue ? 0 : days === null ? 4 : days <= 0 ? 1 : days <= 7 ? 2 : 3;
+    groups[index].items.push(task);
+  }
+  return groups.filter((group) => group.items.length);
+}
+
+function expBar(week) {
+  const percent = Math.round(week.completion_rate * 100);
+  return html`
+    <div class="exp" role="progressbar" aria-valuenow="${percent}" aria-valuemin="0" aria-valuemax="100" aria-label="Weekly EXP">
+      <span style="width:${percent}%"></span></div>
+    <p style="margin:8px 0 0">${percent}% · ${week.completed_count} cleared, ${week.unfinished_count} open</p>`;
+}
+
+/* Editor fields per item kind. Each field: name (the API's field name), label, type, and optionally
+   wide, required, createOnly / editOnly, options (for selects), or placeholder. */
+const REPEAT = [["", "Does not repeat"], ["daily", "Daily"], ["weekly", "Weekly"], ["monthly", "Monthly"], ["yearly", "Yearly"]];
+const FORMS = {
+  task: [
+    { name: "title", label: "Quest", type: "text", wide: true, required: true },
+    { name: "description", label: "Notes", type: "textarea", wide: true },
+    { name: "target_date", label: "Planned day", type: "date" },
+    { name: "target_time", label: "Time", type: "time" },
+    { name: "ddl_date", label: "Deadline", type: "date" },
+    { name: "ddl_time", label: "Deadline time", type: "time" },
+    { name: "priority", label: "Priority", type: "select", options: [["", "Default"], ["1", "P1 · urgent"], ["2", "P2"], ["3", "P3"], ["4", "P4"]] },
+    { name: "tags", label: "Tags (comma separated)", type: "tags" },
+    { name: "recurrence", label: "Repeat", type: "repeat", createOnly: true, options: REPEAT },
+  ],
+  event: [
+    { name: "title", label: "Episode", type: "text", wide: true, required: true },
+    { name: "description", label: "Notes", type: "textarea", wide: true },
+    { name: "begin_date", label: "Starts", type: "date" },
+    { name: "begin_time", label: "Start time", type: "time" },
+    { name: "end_date", label: "Ends", type: "date" },
+    { name: "end_time", label: "End time", type: "time" },
+    { name: "location", label: "Where", type: "text" },
+    { name: "link", label: "Link", type: "url", placeholder: "https://" },
+    { name: "tags", label: "Tags (comma separated)", type: "tags", wide: true },
+    { name: "status", label: "Status", type: "select", editOnly: true,
+      options: [["todo", "To do"], ["in progress", "In progress"], ["completed", "Completed"], ["missed", "Missed"]] },
+    { name: "recurrence", label: "Repeat", type: "repeat", createOnly: true, options: REPEAT },
+  ],
+  reminder: [
+    { name: "title", label: "Memo", type: "text", wide: true, required: true },
+    { name: "description", label: "Notes", type: "textarea", wide: true },
+    { name: "begin_date", label: "Day", type: "date" },
+    { name: "begin_time", label: "Time", type: "time" },
+    { name: "tags", label: "Tags (comma separated)", type: "tags", wide: true },
+  ],
+  record: [
+    { name: "title", label: "What", type: "text", wide: true, required: true },
+    { name: "value", label: "Amount", type: "number", required: true },
+    { name: "unit", label: "Unit", type: "unit", required: true, placeholder: "km, USD, min…" },
+    { name: "record_date", label: "Day (empty = today)", type: "date" },
+    { name: "tags", label: "Tags (comma separated)", type: "tags" },
+    { name: "description", label: "Notes", type: "textarea", wide: true },
+  ],
+};
+
+function formField(field, item, units) {
+  const value = fieldValue(field, item);
+  const common = html`name="${field.name}" id="f-${field.name}" ${field.required ? "required" : ""}
+    placeholder="${field.placeholder || ""}"`;
+  let control;
+  if (field.type === "textarea") {
+    control = html`<textarea class="input" ${common}>${value}</textarea>`;
+  } else if (field.type === "select" || field.type === "repeat") {
+    control = html`<select class="input" ${common}>${field.options.map(([option, label]) =>
+      html`<option value="${option}" ${String(value) === option ? "selected" : ""}>${label}</option>`)}</select>`;
+  } else if (field.type === "unit") {
+    control = html`<input class="input" type="text" list="units" autocomplete="off" value="${value}" ${common}>
+      <datalist id="units">${units.map((unit) => html`<option value="${unit.name}">`)}</datalist>`;
+  } else {
+    const type = { tags: "text", number: "text", url: "url" }[field.type] || field.type;
+    const mode = field.type === "number" ? html`inputmode="decimal"` : "";
+    control = html`<input class="input" type="${type}" ${mode} value="${value}" ${common}>`;
+  }
+  return html`<label class="field ${field.wide ? "wide" : ""}" for="f-${field.name}">${field.label}${control}</label>`;
+}
+
+function fieldValue(field, item) {
+  const value = item?.[field.name];
+  if (value === null || value === undefined) return "";
+  if (field.type === "tags") return value.join(", ");
+  if (field.type === "time") return value.slice(0, 5);
+  return value;
+}
+
+/** The request body for the form. On create, empty fields are left out so the server applies its
+    defaults; on edit, an empty field is sent as null, which clears it. */
+function formBody(form, fields, creating) {
+  const data = new FormData(form);
+  const body = {};
+  for (const field of fields) {
+    const raw = String(data.get(field.name) ?? "").trim();
+    if (raw === "") {
+      if (!creating) body[field.name] = null;
+      continue;
+    }
+    if (field.type === "tags") body[field.name] = raw.split(",").map((tag) => tag.trim()).filter(Boolean);
+    else if (field.type === "repeat") body[field.name] = { frequency: raw };
+    else if (field.name === "priority") body[field.name] = Number(raw);
+    else body[field.name] = raw;
+  }
+  return body;
+}
+
+// ============================================================================================
+// 7. ACTIONS — what happens when someone presses a button with data-action="name" or submits
+//    a form with data-form="name". `el` is that element; read details from el.dataset.
+// ============================================================================================
+const PATHS = { task: "/api/tasks", event: "/api/events", reminder: "/api/reminders", record: "/api/records" };
+
+const ACTIONS = {
+  async toggle(el) {
+    const done = el.checked; // the box's new state
+    const words = el.dataset.kind === "task"
+      ? (done ? SETTINGS.messages.taskDone : SETTINGS.messages.taskReopened)
+      : (done ? SETTINGS.messages.memoDone : SETTINGS.messages.memoReopened);
+    const changed = await change("PATCH", `${PATHS[el.dataset.kind]}/${el.dataset.id}`, { status: done ? "completed" : "todo" }, words);
+    if (!changed) el.checked = !done;
+  },
+  async edit(el) {
+    openEditor(el.dataset.kind, await get(`${PATHS[el.dataset.kind]}/${el.dataset.id}`));
+  },
+  new(el) {
+    openEditor(el.dataset.kind, null);
+  },
+  async delete(el) {
+    // The server asks the user to confirm; change() shows its question.
+    if (await change("DELETE", `${PATHS[el.dataset.kind]}/${el.dataset.id}`, undefined, SETTINGS.messages.deleted)) closeDialog();
+  },
+  shift(el) {
+    const by = Number(el.dataset.by);
+    STATE[el.dataset.key] = by === 0 ? 0 : STATE[el.dataset.key] + by;
+    render();
+  },
+  "toggle-finished"() {
+    STATE.showFinished = !STATE.showFinished;
+    render();
+  },
+  "close-dialog"() {
+    closeDialog();
+  },
+  "open-chat"() {
+    openChat();
+  },
+};
+
+const FORMS_SUBMIT = {
+  async "quick-task"(form) {
+    const title = form.elements.title.value.trim();
+    if (!title) return;
+    const body = form.dataset.date ? { title, target_date: form.dataset.date } : { title };
+    if (await change("POST", PATHS.task, body, SETTINGS.messages.added)) form.reset();
+  },
+  async item(form) {
+    const { kind, id } = form.dataset;
+    const creating = !id;
+    const fields = visibleFields(kind, creating);
+    const body = formBody(form, fields, creating);
+    const done = creating
+      ? await change("POST", PATHS[kind], body, SETTINGS.messages.added)
+      : await change("PATCH", `${PATHS[kind]}/${id}`, body, SETTINGS.messages.saved);
+    if (done) closeDialog();
+  },
+  async setup(form) {
+    const name = form.elements.name.value.trim();
+    if (name && (await change("POST", "/api/user", { name }, `Welcome, ${name}! 🌸`))) start();
+  },
+  async chat(form) {
+    const message = form.elements.message.value.trim();
+    if (message) {
+      form.reset();
+      await sendChat(message);
+    }
+  },
+};
+
+function visibleFields(kind, creating) {
+  return FORMS[kind].filter((field) => (creating ? !field.editOnly : !field.createOnly));
+}
+
+async function openEditor(kind, item) {
+  const creating = item === null;
+  const units = kind === "record" ? await get("/api/units") : [];
+  const name = SETTINGS.names[kind];
+  const series = !creating && item.recurrence_id
+    ? html`<p class="field wide">🔁 Title, notes, tags, and priority / place / link change the whole series.</p>` : "";
+  openDialog(creating ? `New ${name}` : `Edit ${name}`, html`
+    <form data-form="item" data-kind="${kind}" data-id="${creating ? "" : item.id}" id="item-form">
+      <div class="form-grid">${visibleFields(kind, creating).map((field) => formField(field, item, units))}${series}</div>
+    </form>`, html`
+    ${creating ? "" : html`<button class="btn danger small" data-action="delete" data-kind="${kind}" data-id="${item.id}">Delete</button>`}
+    <span class="spacer"></span>
+    <button class="btn" data-action="close-dialog">Cancel</button>
+    <button class="btn primary" type="submit" form="item-form">${creating ? "Add" : "Save"}</button>`);
+}
+
+// The assistant (shown only when the server was started with a model).
+const CHAT = { conversation: null, lines: [], pending: null, busy: false };
+
+function openChat() {
+  openDialog(`Ask ${SETTINGS.mascotName}`, chatBody(), html`
+    <form data-form="chat" class="quick" style="flex:1;margin:0">
+      <input class="input" name="message" placeholder="e.g. add a quest to train tomorrow" aria-label="Message" autocomplete="off">
+      <button class="btn primary" type="submit">Send</button>
+    </form>`);
+  document.querySelector("#dialog input[name=message]")?.focus();
+}
+
+function chatBody() {
+  const lines = CHAT.lines.length ? CHAT.lines : [{ who: "them", text: `Hi! I'm ${SETTINGS.mascotName}. Ask me to plan anything ✨` }];
+  return html`
+    <div class="chat" id="chat-lines">
+      ${lines.map((line) => html`<p class="${line.who}">${line.text}</p>`)}
+      ${CHAT.pending ? html`<div class="them" style="align-self:flex-start">
+        <p class="them">${CHAT.pending.question}</p>
+        <div class="row-actions" style="margin-top:6px">
+          <button class="btn primary small" data-action="chat-answer" data-yes="1">Yes</button>
+          <button class="btn small" data-action="chat-answer" data-yes="">No</button>
+        </div></div>` : ""}
+      ${CHAT.busy ? html`<p class="them">…</p>` : ""}
+    </div>`;
+}
+
+function redrawChat() {
+  const box = document.getElementById("chat-lines");
+  if (!box) return;
+  box.outerHTML = chatBody().html;
+  document.getElementById("chat-lines").lastElementChild?.scrollIntoView({ block: "end" });
+}
+
+async function chatTurn(call, said) {
+  CHAT.lines.push({ who: "you", text: said });
+  CHAT.busy = true;
+  redrawChat();
+  try {
+    const reply = await call();
+    CHAT.conversation = reply.conversation_id;
+    CHAT.pending = reply.pending;
+    if (reply.text) CHAT.lines.push({ who: "them", text: reply.text });
+    if (reply.actions.length) render();
+  } catch (error) {
+    CHAT.lines.push({ who: "oops", text: error.message });
+  } finally {
+    CHAT.busy = false;
+    redrawChat();
+  }
+}
+
+function sendChat(message) {
+  return chatTurn(async () => {
+    try {
+      return await API.request("POST", "/api/assistant/messages", { body: { message, conversation_id: CHAT.conversation } });
+    } catch (error) {
+      if (error.status !== 404 || !CHAT.conversation) throw error;
+      // The conversation expired on the server: carry on in a new one.
+      return API.request("POST", "/api/assistant/messages", { body: { message } });
+    }
+  }, message);
+}
+
+ACTIONS["chat-answer"] = (el) => {
+  const approve = Boolean(el.dataset.yes);
+  const { token } = CHAT.pending;
+  CHAT.pending = null;
+  return chatTurn(() => API.request("POST", "/api/assistant/confirmations",
+    { body: { conversation_id: CHAT.conversation, token, approve } }), approve ? "Yes" : "No");
+};
+
+// ============================================================================================
+// 8. CORE — API client, html``, dialogs, toasts, router, and start-up. You should not need to
+//    edit below this line.
+// ============================================================================================
+
+// ---- html`...`: builds HTML and escapes every ${value} (arrays are joined, null/false print nothing).
+class Html { constructor(html) { this.html = html; } toString() { return this.html; } }
+const ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+function escape(value) {
+  if (value === null || value === undefined || value === false) return "";
+  if (value instanceof Html) return value.html;
+  if (Array.isArray(value)) return value.map(escape).join("");
+  return String(value).replace(/[&<>"']/g, (char) => ESCAPES[char]);
+}
+function html(strings, ...values) {
+  return new Html(strings.reduce((out, text, index) => out + text + (index < values.length ? escape(values[index]) : ""), ""));
+}
+
+// ---- API client. get() reads; change() writes, asks the server's confirmation question when there
+//      is one, shows a toast, and refreshes the page. Both throw/return the server's own error message.
+class ApiError extends Error {
+  constructor(message, status, data) { super(message); this.status = status; this.data = data; }
+}
+const API = {
+  async request(method, path, { query, body } = {}) {
+    const url = new URL(path, location.origin);
+    for (const [key, value] of Object.entries(query || {})) {
+      if (value !== undefined && value !== null && value !== "") url.searchParams.set(key, value);
+    }
+    const options = { method, headers: {} };
+    if (body !== undefined) {
+      options.headers["Content-Type"] = "application/json";
+      options.body = JSON.stringify(body);
+    }
+    let response;
+    try {
+      response = await fetch(url, options);
+    } catch {
+      throw new ApiError("Cannot reach ProcDay. Is the server running?", 0);
+    }
+    const data = response.status === 204 ? null : await response.json().catch(() => null);
+    if (!response.ok) throw new ApiError(errorMessage(data, response.status), response.status, data);
+    return data;
+  },
+};
+
+/** The server's reason: a string, or a list of {msg} for a malformed request. */
+function errorMessage(data, status) {
+  const detail = data?.detail;
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) return detail.map((entry) => entry.msg ?? String(entry)).join("; ");
+  return status >= 500 ? "Something went wrong on the server." : `Request failed (${status}).`;
+}
+
+function get(path, query) {
+  return API.request("GET", path, { query });
+}
+
+/** Make a change. Returns true when it happened, false when it failed or the user said no. */
+async function change(method, path, body, doneMessage) {
+  try {
+    try {
+      await API.request(method, path, { body });
+    } catch (error) {
+      if (error.status !== 428) throw error;
+      // The server held the change until the user agrees (deletes, whole-series edits, tag merges).
+      const { question, token } = error.data.confirmation;
+      if (!(await confirmYesNo(question))) return false;
+      await API.request("POST", "/api/confirmations", { body: { token } });
+    }
+    if (doneMessage) toast(doneMessage);
+    render();
+    return true;
+  } catch (error) {
+    toast(error.message, "error");
+    return false;
+  }
+}
+
+// ---- Dates. TODAY is the server's today (YYYY-MM-DD), reloaded before every render.
+let TODAY = null;
+const parseDay = (iso) => new Date(`${iso}T00:00:00`);
+function addDays(iso, days) {
+  const date = new Date(`${iso}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+function shiftMonth(iso, by) {
+  const [year, month] = iso.split("-").map(Number);
+  const index = year * 12 + (month - 1) + by;
+  return { year: Math.floor(index / 12), month: (index % 12) + 1 };
+}
+function monthRange(year, month) {
+  const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const pad = (n) => String(n).padStart(2, "0");
+  return { start: `${year}-${pad(month)}-01`, end: `${year}-${pad(month)}-${pad(last)}` };
+}
+const shortDate = (iso) => parseDay(iso).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+const longDate = (iso) => parseDay(iso).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+const monthName = (year, month) => new Date(year, month - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" });
+function dayName(iso) {
+  if (iso === TODAY) return "Today";
+  if (iso === addDays(TODAY, 1)) return "Tomorrow";
+  return shortDate(iso);
+}
+const clock = (time) => (time ? time.slice(0, 5) : "");
+const when = (day, time) => `${dayName(day)}${time ? ` ${clock(time)}` : ""}`;
+function timeRange(event) {
+  if (!event.begin_time) return "All day";
+  return event.end_time ? `${clock(event.begin_time)}–${clock(event.end_time)}` : clock(event.begin_time);
+}
+const formatNumber = (value) => Number(value).toLocaleString(undefined, { maximumFractionDigits: 2 });
+const isWebLink = (link) => /^https?:\/\//i.test(link || "");
+
+// ---- Dialogs. One general dialog for editors and chat, and one for yes/no questions.
+const dialog = document.getElementById("dialog");
+function openDialog(title, body, footer) {
+  dialog.innerHTML = html`
+    <div class="dialog-head"><h2 id="dialog-title">${title}</h2>
+      <button class="btn icon-only small" data-action="close-dialog" aria-label="Close">✕</button></div>
+    <div class="dialog-body">${body}</div>
+    <div class="dialog-foot">${footer}</div>`.html;
+  if (!dialog.open) dialog.showModal();
+}
+function closeDialog() {
+  if (dialog.open) dialog.close();
+}
+
+const confirmBox = document.getElementById("confirm");
+/** Ask a yes/no question; resolves true only on Yes (No, Escape, or a click outside mean no). */
+function confirmYesNo(question) {
+  confirmBox.innerHTML = html`
+    <form method="dialog">
+      <div class="dialog-head"><h2 id="confirm-title">Are you sure?</h2></div>
+      <div class="dialog-body"><p>${question}</p></div>
+      <div class="dialog-foot"><span class="spacer"></span>
+        <button class="btn" value="no">No</button><button class="btn primary" value="yes" autofocus>Yes</button></div>
+    </form>`.html;
+  confirmBox.returnValue = "";
+  confirmBox.showModal();
+  return new Promise((resolve) =>
+    confirmBox.addEventListener("close", () => resolve(confirmBox.returnValue === "yes"), { once: true }));
+}
+// A click on the dim backdrop closes a dialog, like Escape.
+for (const box of [dialog, confirmBox]) {
+  box.addEventListener("click", (event) => { if (event.target === box) box.close(); });
+}
+
+function toast(text, kind = "info") {
+  const box = document.createElement("div");
+  box.className = `toast ${kind}`;
+  box.textContent = text;
+  document.getElementById("toasts").append(box);
+  setTimeout(() => box.remove(), kind === "error" ? 6000 : 3000);
+}
+
+// ---- Events: every data-action click and data-form submit goes to ACTIONS / FORMS_SUBMIT.
+async function run(work) {
+  try {
+    await work();
+  } catch (error) {
+    toast(error.message, "error");
+  }
+}
+document.addEventListener("click", (event) => {
+  const el = event.target.closest("[data-action]");
+  if (!el || el.matches("input[type=checkbox]")) return;
+  event.preventDefault();
+  run(() => ACTIONS[el.dataset.action](el));
+});
+document.addEventListener("change", (event) => {
+  const el = event.target.closest("input[type=checkbox][data-action]");
+  if (el) run(() => ACTIONS[el.dataset.action](el));
+});
+document.addEventListener("submit", (event) => {
+  const form = event.target.closest("[data-form]");
+  if (!form) return;
+  event.preventDefault();
+  run(() => FORMS_SUBMIT[form.dataset.form](form));
+});
+
+// ---- Router: #/quests shows PAGES.quests. Each render reloads the server's today first.
+const main = document.getElementById("main");
+let renderCount = 0;
+function currentPage() {
+  const id = location.hash.replace(/^#\/?/, "");
+  return SETTINGS.pages.find((page) => page.id === id) || SETTINGS.pages[0];
+}
+async function render() {
+  const mine = ++renderCount;
+  const page = currentPage();
+  document.querySelectorAll("#nav a").forEach((link) =>
+    link.setAttribute("aria-current", link.dataset.page === page.id ? "page" : "false"));
+  main.setAttribute("aria-busy", "true");
+  try {
+    TODAY = (await get("/api/today")).today;
+    const content = await PAGES[page.id]();
+    if (mine === renderCount) main.innerHTML = content.html;
+  } catch (error) {
+    if (mine === renderCount) main.innerHTML = html`<section class="card">${empty("😵", error.message)}</section>`.html;
+  } finally {
+    if (mine === renderCount) main.removeAttribute("aria-busy");
+  }
+}
+window.addEventListener("hashchange", () => { window.scrollTo(0, 0); render(); });
+
+// ---- Decorations: the mascot, petals, and the greeting.
+document.getElementById("mascot").innerHTML = MASCOT_SVG();
+document.getElementById("chat-fab").innerHTML = `<svg viewBox="0 0 64 64" aria-hidden="true">${MASCOT_SVG()}</svg>`;
+function MASCOT_SVG() {
+  // Mochi: a round rice-cake cat. Pure shapes, so it is easy to recolour or replace.
+  return `<path d="M14 26 L18 8 L28 20 Z M50 26 L46 8 L36 20 Z" fill="var(--paper)" stroke="var(--ink)" stroke-width="2.5" stroke-linejoin="round"/>
+    <path d="M17.5 15 L19 11 L23 17 Z M46.5 15 L45 11 L41 17 Z" fill="var(--accent)"/>
+    <ellipse cx="32" cy="38" rx="24" ry="20" fill="var(--paper)" stroke="var(--ink)" stroke-width="2.5"/>
+    <ellipse cx="23" cy="36" rx="3" ry="4" fill="var(--ink)"/><ellipse cx="41" cy="36" rx="3" ry="4" fill="var(--ink)"/>
+    <circle cx="24" cy="34.5" r="1.1" fill="var(--paper)"/><circle cx="42" cy="34.5" r="1.1" fill="var(--paper)"/>
+    <ellipse cx="17" cy="43" rx="4" ry="2.5" fill="var(--accent)" opacity=".5"/><ellipse cx="47" cy="43" rx="4" ry="2.5" fill="var(--accent)" opacity=".5"/>
+    <path d="M28 43 Q30 46 32 43 Q34 46 36 43" fill="none" stroke="var(--ink)" stroke-width="2" stroke-linecap="round"/>`;
+}
+function scatterPetals() {
+  const box = document.getElementById("petals");
+  box.innerHTML = Array.from({ length: SETTINGS.petals }, () => {
+    const left = Math.random() * 100, delay = Math.random() * -14, duration = 9 + Math.random() * 8;
+    const drift = Math.round(Math.random() * 160 - 80), size = 0.7 + Math.random() * 0.6;
+    return `<span class="petal" style="left:${left}%;animation-duration:${duration}s;animation-delay:${delay}s;--drift:${drift}px;scale:${size}"></span>`;
+  }).join("");
+}
+function greet(user) {
+  const hour = new Date().getHours();
+  const part = hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening";
+  const cheer = SETTINGS.cheers[Math.floor(Math.random() * SETTINGS.cheers.length)];
+  document.getElementById("greeting").innerHTML = html`${SETTINGS.greetings[part]}, ${user.name}!<small>${cheer}</small>`.html;
+}
+
+// ---- Start-up: first launch asks for a name; afterwards build the menu and show the page.
+async function start() {
+  document.title = `ProcDay · ${SETTINGS.appName}`;
+  scatterPetals();
+  let user;
+  try {
+    user = await get("/api/user");
+  } catch (error) {
+    if (error.status !== 404) {
+      main.innerHTML = html`<section class="card">${empty("😵", error.message)}</section>`.html;
+      return;
+    }
+    showSetup();
+    return;
+  }
+  greet(user);
+  document.getElementById("nav").innerHTML = SETTINGS.pages.map((page) =>
+    html`<a href="#/${page.id}" data-page="${page.id}"><span class="icon" aria-hidden="true">${page.icon}</span>${page.label}</a>`).join("");
+  document.getElementById("nav").classList.remove("hidden");
+  get("/api/assistant").then(({ available }) => document.getElementById("chat-fab").classList.toggle("hidden", !available), () => {});
+  render();
+}
+function showSetup() {
+  document.getElementById("nav").classList.add("hidden");
+  document.getElementById("greeting").textContent = `Hi! I'm ${SETTINGS.mascotName}. What should I call you?`;
+  main.innerHTML = html`
+    <section class="card" style="max-width:420px;margin:24px auto">
+      <h2>🌸 Welcome to ${SETTINGS.appName}</h2>
+      <form data-form="setup" class="quick">
+        <input class="input" name="name" required placeholder="Your name" aria-label="Your name" autocomplete="name">
+        <button class="btn primary" type="submit">Start</button>
+      </form>
+    </section>`.html;
+}
+start();
+</script>
+</body>
+</html>

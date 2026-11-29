@@ -4,7 +4,7 @@ import type { Recurrence } from "../api/client";
 import { Modal } from "../components/Modal";
 import { Button, Field, Input, Segmented, Select } from "../components/ui";
 
-/** Dialog + form + footer (Delete with inline confirmation, Cancel, Save) shared by every editor. */
+/** Dialog + form + footer (Delete, Cancel, Save) shared by every editor. The server asks before a delete. */
 export function EditorShell({ title, onClose, onSave, onDelete, saveLabel = "Save", children }: {
   title: string;
   onClose: () => void;
@@ -15,7 +15,6 @@ export function EditorShell({ title, onClose, onSave, onDelete, saveLabel = "Sav
 }) {
   const formId = useId();
   const [busy, setBusy] = useState(false);
-  const [confirming, setConfirming] = useState(false);
 
   const run = async (work: () => Promise<void>) => {
     setBusy(true);
@@ -33,16 +32,7 @@ export function EditorShell({ title, onClose, onSave, onDelete, saveLabel = "Sav
 
   const footer = (
     <>
-      {onDelete &&
-        (confirming ? (
-          <span className="flex items-center gap-1 text-sm text-zinc-600 dark:text-zinc-400">
-            Delete?
-            <Button size="sm" variant="danger" disabled={busy} onClick={() => run(onDelete)}>Yes</Button>
-            <Button size="sm" variant="ghost" onClick={() => setConfirming(false)}>No</Button>
-          </span>
-        ) : (
-          <Button size="sm" variant="danger" onClick={() => setConfirming(true)}>Delete</Button>
-        ))}
+      {onDelete && <Button size="sm" variant="danger" disabled={busy} onClick={() => run(onDelete)}>Delete</Button>}
       <span className="flex-1" />
       <Button variant="ghost" onClick={onClose}>Cancel</Button>
       <Button variant="primary" type="submit" form={formId} disabled={busy}>{saveLabel}</Button>

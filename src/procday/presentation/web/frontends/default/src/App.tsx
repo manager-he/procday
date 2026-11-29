@@ -1,6 +1,7 @@
 import { Bell, CalendarDays, ChartColumn, CircleCheck, Sun, Tag, TrendingUp, type LucideIcon } from "lucide-react";
 import { useEffect, type ComponentType } from "react";
-import { useUser } from "./api/hooks";
+import { useToday, useUser } from "./api/hooks";
+import { AssistantButton } from "./components/Assistant";
 import { Logo } from "./components/Logo";
 import { cx, EmptyState } from "./components/ui";
 import { CalendarPage } from "./pages/Calendar";
@@ -11,6 +12,7 @@ import { SetupPage } from "./pages/Setup";
 import { TagsPage } from "./pages/Tags";
 import { TasksPage } from "./pages/Tasks";
 import { TodayPage } from "./pages/Today";
+import { setToday } from "./lib/dates";
 import { Link, usePath } from "./lib/router";
 
 type Page = { path: string; label: string; icon: LucideIcon; component: ComponentType };
@@ -86,33 +88,39 @@ function MobileBars({ path }: { path: string }) {
 
 export function App() {
   const path = usePath();
-  const { data: user, isPending, error } = useUser();
+  const userQuery = useUser();
+  const todayQuery = useToday();
   const page = PAGES.find((p) => p.path === path);
 
   useEffect(() => {
     document.title = page && page.path !== "/" ? `${page.label} · ProcDay` : "ProcDay";
   }, [page]);
 
-  if (isPending) return <div className="min-h-dvh" />;
-  if (error) {
+  if (userQuery.isPending || todayQuery.isPending) return <div className="min-h-dvh" />;
+  if (userQuery.error || todayQuery.error) {
     return (
       <div className="flex min-h-dvh items-center justify-center p-6">
         <EmptyState icon={Sun} title="Cannot reach ProcDay" hint="Start the server with `uv run procday-web`, then reload this page." />
       </div>
     );
   }
+  const user = userQuery.data;
   if (!user) return <SetupPage />;
 
+  // Pages read today() while rendering; keying on it re-renders them when the service's day changes.
+  const now = todayQuery.data;
+  setToday(now);
   const Current = page?.component ?? NotFound;
   return (
     <div className="min-h-dvh">
       <Sidebar path={path} userName={user.name} />
       <MobileBars path={path} />
       <main className="min-w-0 px-4 pt-6 pb-28 sm:px-8 md:ml-60 md:pt-10 md:pb-16">
-        <div key={path} className="mx-auto max-w-5xl animate-fade-in">
+        <div key={`${path} ${now}`} className="mx-auto max-w-5xl animate-fade-in">
           <Current />
         </div>
       </main>
+      <AssistantButton />
     </div>
   );
 }

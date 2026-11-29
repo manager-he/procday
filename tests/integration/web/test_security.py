@@ -3,11 +3,10 @@ mass assignment, path traversal into the frontend folder, and input that should 
 No request may be a 500, change data it should not, or leak files or internals."""
 
 import pytest
-from fastapi.testclient import TestClient
 
 from procday.domain.kinds import TASK
 from procday.presentation.web.api.app import create_app
-from tests.known_issues import known_issue
+from tests.integration.web.conftest import local_client
 
 CREATE_PATHS = {"tasks": {"title": "t"}, "events": {"title": "e"}, "reminders": {"title": "r"},
                 "records": {"title": "r", "value": "1", "unit": "USD"}}
@@ -16,7 +15,7 @@ CREATE_PATHS = {"tasks": {"title": "t"}, "events": {"title": "e"}, "reminders": 
 @pytest.fixture
 def raw_client(service):
     """A client that returns 500 responses instead of raising the server's exception."""
-    return TestClient(create_app(service), raise_server_exceptions=False)
+    return local_client(create_app(service), raise_server_exceptions=False)
 
 
 @pytest.fixture
@@ -27,7 +26,7 @@ def site(service, tmp_path):
     (dist / "index.html").write_text("<html>app</html>")
     (dist / "assets" / "app.js").write_text("console.log('app')")
     (tmp_path / "secret.txt").write_text("TOP-SECRET")
-    return TestClient(create_app(service, frontend_dir=dist), raise_server_exceptions=False)
+    return local_client(create_app(service, frontend_dir=dist), raise_server_exceptions=False)
 
 
 def stored_tasks(service):
@@ -60,13 +59,12 @@ def test_other_origins_get_no_preflight_approval(raw_client):
     assert response.status_code >= 400
 
 
-@pytest.mark.parametrize("host", ["localhost:8000", "127.0.0.1:8000", "testserver"])
+@pytest.mark.parametrize("host", ["localhost:8000", "127.0.0.1:8000", "localhost"])
 def test_requests_for_this_machine_are_served(raw_client, host):
     assert raw_client.get("/api/user", headers={"Host": host}).status_code == 200
 
 
-@known_issue("Web API accepts any Host header")
-@pytest.mark.parametrize("host", ["evil.example", "evil.example:8000", "127.0.0.1.nip.io"])
+@pytest.mark.parametrize("host", ["evil.example", "evil.example:8000", "127.0.0.1.nip.io", "testserver"])
 def test_requests_for_another_host_are_refused(raw_client, host):
     assert raw_client.get("/api/user", headers={"Host": host}).status_code == 400
 
@@ -160,7 +158,6 @@ def test_a_huge_record_value_cannot_break_later_reads(raw_client):
     assert raw_client.get("/api/reports/monthly-overview", params={"year": 2026, "month": 1}).status_code == 200
 
 
-@known_issue("Deeply nested JSON crashes the request")
 def test_deeply_nested_json_is_a_client_error(raw_client):
     body = '{"title": "x", "tags": ' + "[" * 10_000 + "]" * 10_000 + "}"
     response = raw_client.post("/api/tasks", content=body, headers={"Content-Type": "application/json"})

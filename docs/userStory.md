@@ -2,7 +2,7 @@
 
 * Use a terminal natural-language interface for personal daily planning (Assistant 01-05), and let outside AI clients use the planner over MCP (MCP 01-02).
 * On first launch, create a user and store the user ID in a local environment file.
-* Future roadmap includes a web UI for statistics and todo lists.
+* Use the planner in a browser too, in a ready-made look or one the user makes themselves (Web 01).
 
 # Identity
 
@@ -166,6 +166,16 @@
 
 * Sensitive operations (Confirm 01) ask the human through the client's own confirmation prompt; the AI model cannot answer it.
 * If the client cannot ask the user, the operation is refused with a message saying to do it in the console or web app.
+
+# Web
+
+## Web 01 Choose or make my own look
+
+* Use the planner in a browser on the same computer, with the same rules, questions, and assistant as the console.
+* Pick a ready-made look (`--frontend`), for example the everyday UI or the anime-style "Sakura Quest".
+* Make my own look without a coding background: copy the single-file example, change its colours, words, and pages (by hand or with any AI assistant), and reload the browser. No build tools are needed.
+* Whatever the look, the service decides what is overdue, how lists are ordered, what "today" is, and what needs my confirmation, so every look behaves the same.
+* Works on a phone-sized screen as well as a desktop.
 
 # Statistics
 

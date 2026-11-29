@@ -31,10 +31,11 @@ Dev mode is isolated from the normal database and uses a built-in "Dev user" pro
 
 ```sh
 uv run procday-web                   # same --dev / --db options as the console; --port to change 8000
-uv run procday-web --frontend <name> # serve another UI from src/procday/presentation/web/frontends/<name>
+uv run procday-web --frontend anime  # another UI from src/procday/presentation/web/frontends/<name>
+uv run procday-web --model openai/gpt-5-mini   # turn on the chat assistant (or set PROCDAY_MODEL)
 ```
 
-The server listens on `127.0.0.1:8000` only (single user). The JSON API is under `/api`, with interactive docs at `/docs`. The chosen frontend's build (`frontends/<name>/dist/`, `default` unless `--frontend` is given) is served at `/` when present. After changing the API, run `uv run python scripts/export_openapi.py` to refresh the shared `web/openapi.json` (a test fails while it is stale). See [docs/webapp.md](docs/webapp.md).
+The server listens on `127.0.0.1:8000` only (single user). The JSON API is under `/api`, with interactive docs at `/docs`. The chosen frontend (`default` unless `--frontend` is given) is served at `/`: its `dist/` build when it has a build step, or its folder as it is (like the single-file `anime` UI). The chat button appears only when a model is set, as in the console; see [Assistant](#assistant-plain-english) for API keys. After changing the API, run `uv run python scripts/export_openapi.py` to refresh the shared `web/openapi.json` (a test fails while it is stale). See [docs/webapp.md](docs/webapp.md).
 
 ## Assistant (plain English)
 
