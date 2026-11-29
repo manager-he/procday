@@ -7,12 +7,12 @@ from sqlalchemy import func, select
 from procday.database.dbmodel import Recurrence as DBRecurrence
 from procday.domain.errors import ConflictError, InvalidInputError, NotFoundError
 from procday.domain.item import Task
+from procday.domain.kinds import EVENT, RECORD, REMINDER, TASK
 from procday.domain.recurrence import RecurrenceRule
 from procday.domain.user import User
 from procday.persistence.db import DBItemRepository
 from procday.persistence.factory import PersistenceFactory
 from procday.service.service import Service
-from procday.domain.kinds import TASK, EVENT, REMINDER, RECORD
 from procday.service.topics import AGENDA
 
 USER_ID = 1

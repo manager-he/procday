@@ -1,4 +1,5 @@
 from datetime import date
+
 from procday.domain.kinds import REMINDER
 
 

@@ -1,10 +1,25 @@
 """Test doubles shared by unit and integration tests."""
 
+from datetime import datetime, timedelta
 from typing import Any, Sequence
 
 from procday.domain.assistant import ToolCall, ToolSpec
 from procday.domain.errors import ModelUnavailableError
 from procday.llm.interface import ChatMessage
+from procday.service.clock import Clock
+
+
+class FixedClock(Clock):
+    """A clock that stands still until the test moves it."""
+
+    def __init__(self, at: datetime = datetime(2026, 3, 2, 9, 0)) -> None:
+        self.at = at
+
+    def now(self) -> datetime:
+        return self.at
+
+    def advance(self, **delta: float) -> None:
+        self.at += timedelta(**delta)
 
 
 def say(text: str) -> ChatMessage:

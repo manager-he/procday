@@ -1,38 +1,15 @@
+"""End-to-end console flows on the real service, sample data, and a file database reopened by a new service."""
+
 from datetime import date
 
-import pytest
-
+from procday.dev_data import build_sample_data
+from procday.domain.kinds import EVENT, RECORD, REMINDER, TASK
 from procday.persistence.factory import PersistenceFactory
-from procday.presentation.console import ConsoleApp
 from procday.service.service import Service
-from procday.domain.kinds import TASK, EVENT, REMINDER, RECORD
 from procday.service.topics import WEEKLY_SUMMARY
 
 
-class ScriptedInput:
-    def __init__(self, lines):
-        self.lines = iter(lines)
-
-    def __call__(self, _prompt=""):
-        return next(self.lines)
-
-
-@pytest.fixture
-def app_service():
-    factory = PersistenceFactory()
-    factory.config_db("sqlite://")
-    service = Service(factory, confirmations=True)
-    service.set_up_user("Tester")
-    return service
-
-
-def run_app(service, lines):
-    output = []
-    ConsoleApp(service, input_fn=ScriptedInput(lines), output_fn=output.append).run()
-    return output
-
-
-def test_task_add_and_complete_flow(app_service):
+def test_task_add_and_complete_flow(app_service, run_app):
     output = run_app(app_service, ["1", "3", "Write docs", "", "", "", "", "", "n", "b", "q"])
     assert any("Created task 1: Write docs" in line for line in output)
     assert app_service.list(TASK, days=7, include_undated=True)[0].title == "Write docs"
@@ -40,14 +17,14 @@ def test_task_add_and_complete_flow(app_service):
     assert any("Completed task 1" in line for line in output)
 
 
-def test_record_flow_and_summary_use_service(app_service):
+def test_record_flow_and_summary_use_service(app_service, run_app):
     month = date.today().strftime("%Y-%m")
     output = run_app(app_service, ["4", "1", "Lunch", "12.50", "USD", "", "", "Food", "b", "5", "2", month, "b", "q"])
     assert any("Created record 1: Lunch" in line for line in output)
     assert any("Total USD: 12.50" in line for line in output)
 
 
-def test_event_add_and_status_flow(app_service):
+def test_event_add_and_status_flow(app_service, run_app):
     today = date.today().isoformat()
     output = run_app(app_service, ["2", "3", "Planning", "", today, "09:00", "", "", "", "", "n", "b", "q"])
     assert any("Created event 1: Planning" in line for line in output)
@@ -57,7 +34,7 @@ def test_event_add_and_status_flow(app_service):
     assert any("Updated event 1 to completed" in line for line in output)
 
 
-def test_reminder_add_finish_and_reopen_flow(app_service):
+def test_reminder_add_finish_and_reopen_flow(app_service, run_app):
     output = run_app(app_service, ["3", "2", "Call the dentist", "", "", "Home", "b", "q"])
     assert any("Created reminder 1: Call the dentist" in line for line in output)
     assert app_service.list(REMINDER)[0].tags == ["home"]
@@ -72,9 +49,6 @@ def test_reminder_add_finish_and_reopen_flow(app_service):
 
 
 def test_dev_data_exercises_all_domain_areas(app_service):
-    from procday.dev_data import build_sample_data
-    from datetime import date
-
     build_sample_data(app_service, date.today())
     assert app_service.list(TASK, days=7, include_undated=True)
     assert app_service.list(EVENT, match="spanning")

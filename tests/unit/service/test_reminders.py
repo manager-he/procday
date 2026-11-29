@@ -1,7 +1,8 @@
 from datetime import date, time
 
 import pytest
-from procday.domain.kinds import TASK, REMINDER
+
+from procday.domain.kinds import REMINDER, TASK
 
 USER_ID = 1
 

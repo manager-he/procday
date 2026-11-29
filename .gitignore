@@ -41,3 +41,5 @@ src/procday/presentation/web/frontends/*/dist/
 
 CLAUDE.md
 .mcp.json
+# Coverage data from `uv run pytest --cov`
+.coverage

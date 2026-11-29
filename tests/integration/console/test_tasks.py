@@ -1,6 +1,7 @@
 from datetime import date, time, timedelta
-from procday.domain.recurrence import RecurrenceRule
+
 from procday.domain.kinds import TASK
+from procday.domain.recurrence import RecurrenceRule
 
 
 def test_quick_task_uses_defaults_and_appears_undated(app_service, run_app):

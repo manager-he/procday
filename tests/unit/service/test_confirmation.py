@@ -1,6 +1,6 @@
 """Confirm 01: sensitive requests wait for confirmation; nothing changes until confirmed."""
 
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
@@ -8,35 +8,15 @@ import pytest
 from procday.domain.errors import ConfirmationRequired, NotFoundError
 from procday.domain.kinds import EVENT, RECORD, REMINDER, TASK
 from procday.domain.recurrence import RecurrenceRule
-from procday.persistence.factory import PersistenceFactory
-from procday.service.clock import Clock
-from procday.service.service import Service
 from procday.service.topics import TAGS
 
 START = date(2026, 3, 2)
 
 
-class MovableClock(Clock):
-    def __init__(self) -> None:
-        self.at = datetime(2026, 3, 2, 9, 0)
-
-    def now(self) -> datetime:
-        return self.at
-
-
 @pytest.fixture
-def clock():
-    return MovableClock()
-
-
-@pytest.fixture
-def confirming(clock):
+def confirming(confirming_service):
     """A service with confirmations on, as the console builds it."""
-    factory = PersistenceFactory()
-    factory.config_db("sqlite://")
-    service = Service(factory, clock=clock, confirmations=True)
-    service.set_up_user("Tester")
-    return service
+    return confirming_service
 
 
 def ask(call) -> ConfirmationRequired:

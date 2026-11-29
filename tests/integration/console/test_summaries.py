@@ -1,6 +1,11 @@
+"""Summaries section: weekly task summary and monthly record overview."""
+
 from datetime import date, timedelta
 from decimal import Decimal
-from procday.domain.kinds import TASK, RECORD
+
+from procday.domain.kinds import RECORD, TASK
+from procday.service.service import Service
+from tests.known_issues import known_issue
 
 
 def test_weekly_summary_lists_completed_and_unfinished_tasks(app_service, run_app):
@@ -32,3 +37,13 @@ def test_monthly_overview_defaults_to_last_month(app_service, run_app):
     assert [next(tag for tag in ("learning", "travel", "food") if tag in row) for row in tag_rows] == [
         "learning", "travel", "food"
     ]
+
+
+@known_issue("Console summaries use the system date")
+def test_summary_defaults_come_from_the_service_today(run_app, factory, clock):
+    """On a service whose today is 2026-03-02, the default week and month follow that day."""
+    service = Service(factory, clock=clock)
+    service.set_up_user("Tester")
+    output = run_app(service, ["5", "1", "", "2", "", "b", "q"])
+    assert "Week: 2026-03-02 through 2026-03-08" in output
+    assert "2026-02: 0 record(s)" in output

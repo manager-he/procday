@@ -30,6 +30,7 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "httpx2>=2.16.2",
+    "pytest-cov>=7.1.0",
 ]
 
 [tool.uv.build-backend]
@@ -39,3 +40,13 @@ wheel-exclude = ["**/frontends/*/node_modules", "**/frontends/*/src", "**/fronte
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.coverage.run]
+source = ["procday"]
+branch = true
+
+[tool.coverage.report]
+# Abstract methods and protocol stubs have no behavior to test.
+exclude_also = ["raise NotImplementedError", "if __name__ == .__main__.:", "^\\s*\\.\\.\\.$"]
+show_missing = true
+skip_covered = true

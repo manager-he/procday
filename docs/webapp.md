@@ -50,7 +50,7 @@ scripts/export_openapi.py     # writes web/openapi.json
 
 ## Dependency Rules
 
-* `web/api` depends on `ServiceInterface`, domain types, and service topics only, like the console. It never imports persistence or database modules; [test_presentation_layering.py](../tests/unit/test_presentation_layering.py) enforces this.
+* `web/api` depends on `ServiceInterface`, domain types, and service topics only, like the console. It never imports persistence or database modules; [test_architecture.py](../tests/unit/test_architecture.py) enforces this.
 * Console and web never import each other (also enforced by the layering test).
 * The backend never imports, builds, or templates frontend code. Its only link to a frontend is serving the static files of the build that `--frontend` selects.
 * Frontends never share code with each other or with the backend; they share only `web/openapi.json`.
@@ -211,8 +211,10 @@ Create `frontends/<name>/` with a `SPEC.md`, build it from that and `web/openapi
 # Testing
 
 * [tests/integration/web/test_api.py](../tests/integration/web/test_api.py) drives the real app with FastAPI's `TestClient` on an in-memory SQLite service. It covers first-launch setup, the task lifecycle (including partial update and clearing), input errors, recurring tasks, events and the agenda, reminders, records and the monthly overview, the weekly summary, tags, dev mode across request threads, serving a built frontend, and answering client-side routes with `index.html` while missing assets and unknown `/api` paths stay 404.
+* [tests/integration/web/test_validation.py](../tests/integration/web/test_validation.py) sends every kind of bad request to every endpoint and checks each is a 4xx that stores nothing.
+* [tests/integration/web/test_security.py](../tests/integration/web/test_security.py) covers cross-site requests, the `Host` header, mass assignment, path traversal into the frontend folder, and requests that must not be a 500 (see [testing.md](testing.md#security-testing)).
 * [tests/integration/web/test_contract.py](../tests/integration/web/test_contract.py) checks that `web/openapi.json` matches the API.
 * [tests/integration/web/test_server.py](../tests/integration/web/test_server.py) checks how `--frontend` picks the folder to serve.
-* [tests/unit/test_presentation_layering.py](../tests/unit/test_presentation_layering.py) checks the import rules above.
+* [tests/unit/test_architecture.py](../tests/unit/test_architecture.py) checks the import rules above.
 
 The in-memory SQLite database uses one shared connection (`StaticPool` in [factory.py](../src/procday/persistence/factory.py)). Without it, each request thread of the web server would open its own empty in-memory database in `--dev` mode.

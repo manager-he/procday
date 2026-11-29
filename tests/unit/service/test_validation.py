@@ -8,7 +8,13 @@ import pytest
 from procday.domain.errors import InvalidInputError
 from procday.domain.kinds import EVENT, RECORD, REMINDER, TASK
 from procday.domain.recurrence import RecurrenceRule
-from procday.service.requests import Action, RequestBuilder, RequestDirector, normalize_tag, normalize_tags
+from procday.service.requests import (
+    Action,
+    RequestBuilder,
+    RequestDirector,
+    normalize_tag,
+    normalize_tags,
+)
 from procday.service.topics import AGENDA, MONTHLY_OVERVIEW, TAGS, WEEKLY_SUMMARY
 
 USER_ID = 1

@@ -3,9 +3,15 @@ from datetime import date, datetime, timedelta
 import pytest
 
 from procday.domain.item import Event, Task
+from procday.domain.kinds import EVENT, TASK
 from procday.domain.recurrence import Recurrence, RecurrenceRule
-from procday.service.handlers.series import anchor_of, copy_on, is_finished, occurrences_to_create, template_of
-from procday.domain.kinds import TASK, EVENT
+from procday.service.handlers.series import (
+    anchor_of,
+    copy_on,
+    is_finished,
+    occurrences_to_create,
+    template_of,
+)
 from procday.service.topics import AGENDA
 
 USER_ID = 1

@@ -1,4 +1,5 @@
 from datetime import date, timedelta
+
 from procday.domain.kinds import EVENT
 
 

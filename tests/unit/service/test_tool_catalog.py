@@ -12,8 +12,8 @@ from procday.domain.kinds import RECORD, TASK
 from procday.persistence.factory import PersistenceFactory
 from procday.service.assistant.catalog import ToolCatalog, to_json_text
 from procday.service.operations import OPERATIONS
-from procday.service.vocabulary import TASK_ORDERS
 from procday.service.service import Service
+from procday.service.vocabulary import TASK_ORDERS
 
 
 @pytest.fixture

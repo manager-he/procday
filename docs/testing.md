@@ -1,27 +1,144 @@
 # Testing
 
-Run the complete test suite with:
-
 ```sh
-uv run pytest
+uv run pytest                                  # everything; must pass before you finish (~11 s)
+uv run pytest --cov                            # with line and branch coverage (settings in pyproject.toml)
+uv run pytest tests/unit/service               # one layer
+uv run pytest -rx                              # also list the known-issue tests and their issues
+uv run pytest --runxfail tests/integration/web # run known-issue tests as normal tests, to see why they fail
+PROCDAY_TEST_MYSQL_URL=mysql+pymysql://user:pass@localhost:3306/test_db uv run pytest   # adds the MySQL cases
 ```
 
-## Unit Tests
+The suite has about 1,000 tests: 940 pass, 75 are [known-issue tests](#known-issue-tests) that fail on purpose until their issue is fixed, and 4 MySQL cases are skipped unless a server is configured. No test sleeps, needs a server or the network, or depends on the wall clock or machine speed.
 
-- `tests/unit/test_datamodel.py`, `test_db.py`, and `test_db_reminder_recorder.py` cover SQLAlchemy models and repository behavior.
-- `tests/unit/service/` covers the service facade, request building and field whitelists (`test_requests.py`), the builder's value checks (`test_validation.py`), each item kind, recurring series, summaries, and query behavior. `tests/unit/test_recurrence.py` covers the rule date math; `test_handlers.py` covers composite handlers and one unit of work per call. `test_listing_order.py` covers the orders and filters the service owns (agenda by time, daily agenda, task status and completion order, reminder and record order, units), and `test_timing.py` covers the `Timed` and `TimedService` decorators.
-- `tests/unit/service/test_operations.py` covers the operation declarations: the director's rules derived from the fields, JSON parsed into service values, self-contained tool schemas, and a new operation becoming a tool with no catalog change.
-- `tests/unit/service/test_tool_catalog.py` covers the tool catalog: one tool per operation, schemas from the service vocabulary, JSON conversion both ways, error results, and confirmation results (the token never reaches a model). `test_assistant.py` covers the assistant with `tests/fakes.ScriptedModel`: tool rounds, conversations and their expiry and trimming, model failures, and that only `resolve` can run a held request. `tests/unit/test_litellm_model.py` covers the LiteLLM adapter's wire format and failures with a stand-in `completion`.
-- `tests/unit/test_service_getters.py` covers typed service reads, including missing IDs and type mismatches.
-- `tests/unit/test_user_service.py` and `tests/unit/service/test_service_behavior.py` cover single-user setup and that items stored for another user stay invisible.
-- `tests/unit/test_console_prompts.py` covers typed input validation, defaults, clearing optional values, and cancellation.
-- `tests/unit/test_console_views.py` covers presentation formatting and empty states.
-- `tests/unit/test_presentation_layering.py` checks that the presentation package does not import persistence or database modules, that the service package imports only the persistence and model interfaces, that presentation does not import model adapters, and that console, web, and MCP do not import each other.
+## Goals
 
-## Integration Tests
+1. **Unit tests** cover every service rule, edge case, and boundary value. They are the main coverage target: the service and persistence layers stay at or near 100% of lines and branches.
+2. **Integration tests** drive each front end the way a person or client does: menus, typed input, Ctrl+D and Ctrl+C, HTTP requests, MCP calls, including wrong and hostile input.
+3. **Security tests** in every layer try to break a rule the app relies on: ownership, confirmation, input limits, and the localhost-only boundary. A failure found this way goes to [issues.md](../issues.md), not into a quiet fix.
 
-`tests/integration/mcp/test_server.py` drives `procday-mcp` through an in-memory FastMCP client on both MCP protocol eras: tool listing, calls, and approve, decline, and no-elicitation confirmation. `tests/integration/console/test_ask.py` runs the console's Ask section with a scripted model.
+## Layout
 
-`tests/integration/test_console_app.py` runs scripted user input through the real console and SQLite-backed service. It covers task creation/completion, record creation and summaries, dev sample data, and persistence when a file-backed database is reopened by a new service instance. `tests/integration/console/test_navigation.py` covers the first-launch name prompt.
+The tree mirrors `src/procday`. A test sits with the layer it checks; a security test sits with the layer that should enforce the rule.
 
-The console tests inject input and output functions, so the interactive loop is testable without a terminal, sleeps, or a live database server.
+```
+tests/
+  conftest.py            shared fixtures (below); checks that known-issue tests name real issues
+  fakes.py               ScriptedModel (a ChatModel playing preset replies), FixedClock, say()/use()
+  known_issues.py        known_issue(): a strict xfail tied to an issues.md heading
+  unit/
+    test_architecture.py         layer import rules (AST checks); logger setup
+    domain/                      kinds, errors, summary arithmetic, dataclass defaults
+    persistence/                 repositories against in-memory SQLite (MySQL opt-in)
+      test_orm_model.py            tables, columns, ORM inheritance
+      test_users.py, test_items.py, test_reminders_and_records.py, test_recurrences.py, test_tags.py
+      test_item_query.py           ItemQuery validation, one test per find() condition, query count
+      test_unit_of_work.py         commit, rollback, closing; the in-memory unit of work
+      test_factory.py              schema creation and upgrade, clean mode, what is logged
+      test_security.py             SQL injection, exact tag matching, user scoping, error translation
+    service/
+      test_requests.py, test_validation.py, test_operations.py     request building and value checks
+      test_tasks.py, test_events.py, test_reminders.py, test_records.py, test_getters.py
+      test_rule_dates.py, test_series.py, test_series_lifecycle.py  recurrence math and series rules
+      test_listing_order.py, test_summary.py, test_handlers.py      reports, orders, composites, unit of work
+      test_service_behavior.py, test_users.py, test_timing.py, test_confirmation.py
+      test_tool_catalog.py, test_assistant.py                       tools and the assistant
+      test_input_security.py       mass assignment, wrong types, cross-kind and cross-user access, text limits
+      test_boundaries.py           smallest and largest ids, numbers, dates, windows, record values
+      test_confirmation_security.py  token strength, single use, expiry, binding, logging
+      test_assistant_security.py   prompt injection, a misbehaving model, tool-call limits
+      test_concurrency.py          concurrent calls on a file database
+      test_recurrence_cost.py      work per list must not grow with the distance to the anchor
+      test_logging.py              no content or secrets in logs; no forged log lines
+      test_defensive_paths.py      guards a handler or helper keeps even when called directly
+    llm/test_litellm_model.py      LiteLLM wire format and failures, with a stand-in completion()
+    presentation/                  console prompts, views, ConfirmingService; MCP tool internals
+  integration/
+    test_entry_points.py         the three programs' flags and safety settings; bootstrap
+    console/                     scripted sessions on the real service
+      test_tasks.py, test_events.py, test_reminders.py, test_records.py, test_summaries.py, test_ask.py
+      test_navigation.py, test_empty_states_and_cancellation.py, test_smoke.py
+      test_keyboard.py             Ctrl+D / Ctrl+C at every level, :cancel, b, q, odd keystrokes
+      test_hostile_input.py        hostile and extreme input; terminal escape sequences
+    web/                         FastAPI TestClient on the real service
+      test_api.py                  every endpoint's happy path; frontend serving
+      test_validation.py           every bad request per endpoint is a 4xx and stores nothing
+      test_security.py             CSRF, DNS rebinding, mass assignment, path traversal, 500s
+      test_contract.py, test_server.py
+    mcp/                         a real FastMCP client in memory, both protocol eras
+      test_server.py               tools, calls, approve / decline / no-elicitation
+      test_security.py             bad tools and arguments, annotations, series and merge confirmations
+```
+
+## Conventions
+
+- **Names are sentences** that state the rule: `test_a_token_works_only_once`, not `test_confirm_2`.
+- **Fixtures** (root `conftest.py`): `factory` (in-memory SQLite), `service` (user set up), `clock` (a `FixedClock` on Monday 2026-03-02 09:00 that a test moves with `clock.advance(...)`), `clocked_service`, `confirming_service` (fixed clock, confirmations on, as the console and MCP build it), and `sql_statements` (every SQL statement run). Persistence tests add `db_factory` and `db_owner`; console tests add `app_service`, `run_app`, and the `CTRL_D` / `CTRL_C` keys for scripts; web tests add `client` and `new_client`; MCP tests add `service` and `server`.
+- **Doubles, not mocks.** The model is `ScriptedModel`; time is `FixedClock`; console input is `ScriptedInput`. A test monkeypatches a function only to force an interleaving (`test_concurrency.py`) or count work (`test_recurrence_cost.py`), and it says why.
+- **Deterministic.** Cost is measured by counting date steps, not seconds. Races are forced with a barrier, not left to chance.
+- **Check the outcome, then the store.** A rejected call asserts both the error type and that nothing changed.
+- **Parametrize the variants.** Hostile payloads, bad values, and per-kind cases are tables, so adding a case is one line.
+
+### Known-issue tests
+
+A known-issue test asserts the correct, safe behavior, so it fails today. It is marked with `known_issue("<issues.md heading>")` from `tests/known_issues.py`, which is a strict `xfail`:
+
+- the suite stays green while the issue is open;
+- when a fix makes the test pass, the run fails with `XPASS(strict)`, so the fix must remove the marker and the issues.md entry together;
+- collection fails if the title does not match an issues.md heading, so the two cannot drift apart.
+
+Where an issue causes a specific exception, `known_issue(..., raises=OverflowError)` keeps an unrelated error from hiding behind the marker. Run with `--runxfail` to see the real failures.
+
+## Security testing
+
+Each threat below is tested in the layer that must stop it, and again through a front end that can deliver it.
+
+| Threat | What the tests try | Where | Result |
+| --- | --- | --- | --- |
+| SQL injection | Payloads in every text field, tag filter, and tag rename; LIKE wildcards | persistence, service | Safe: stored verbatim, tables intact, filters exact |
+| Broken ownership | get, update, delete, rename, and materialize across users; ids of another kind | persistence, service, web | Safe; the repository's `get` is unscoped by design, and `_load` checks the owner |
+| Mass assignment | `id`, `user_id`, `recurrence_id`, `completed_at`, `status` on create, `recurrence` on update | service, web, MCP | Safe: rejected, nothing stored |
+| Type confusion | Lists, dicts, bytes, bools, floats, and strings where other types belong | service, web, MCP | Safe: `InvalidInputError` / 422 |
+| Confirmation bypass | Guessed, reused, expired, foreign, and stale tokens; a model calling `confirm`; MCP state replay | service, assistant, console, MCP | **Two issues**: a stale token can delete a different item (High); MCP state settles any tool (Low) |
+| Prompt injection | Instructions stored in a title; a model looping or bursting tool calls | assistant | Deletes still wait for the human; **no cap on calls per reply** (Low) |
+| Cross-site requests | Simple POSTs (text/plain, form, multipart, no type), CORS reads and preflights | web | Safe: no write without a JSON content type; no CORS grant |
+| DNS rebinding | Requests with a foreign `Host` | web | **Open** (High): any host is served |
+| Path traversal | Encoded and double-encoded `..` paths out of the frontend folder; `--frontend` names | web | Safe |
+| Denial of service | Huge numbers, extreme dates, huge text, many tags, deep JSON, old series, concurrent lists | all | **Several open**: crashes (500, console traceback), slow lists, duplicate rows |
+| Stored XSS | `javascript:` and `data:` links | service, web | **Open** (Medium) |
+| Terminal injection | ANSI escapes in stored text shown by the console | console | **Open** (Medium) |
+| Secrets and privacy in logs | DB password, item content, tokens, forged lines | persistence, service | Tokens and content stay out; **password logged** (Medium); **forgeable lines** (Low) |
+| Unsafe defaults at startup | Console and MCP start with confirmations on; web binds 127.0.0.1; MCP refuses to start without a user | entry points | Safe |
+
+## Coverage report
+
+Measured with `uv run pytest --cov` (line and branch). Abstract methods and protocol stubs (`raise NotImplementedError`, `...`) are excluded. The presentation layer is tested (console, web, and MCP have unit and integration tests) but left out of this report.
+
+| Layer | Statements | Lines | Branches |
+| --- | ---: | ---: | ---: |
+| Domain (`domain/`) | 159 | 99.4% | — |
+| Persistence (`persistence/`, `database/`) | 424 | 99.3% | 97.1% (68/70) |
+| Service (`service/` without assistant) | 1,190 | 99.5% | 97.0% (196/202) |
+| Assistant and tools (`service/assistant/`) | 267 | 99.3% | 96.1% (73/76) |
+| Model adapter (`llm/`) | 51 | 100% | 100% |
+| Composition (`bootstrap.py`, `main.py`, `dev_data.py`, `logging/`) | 102 | 99.0% | 100% |
+| **Total without presentation** | **2,193** | **99.4%** | **97.0% (355/366)** |
+
+Baseline before this reorganization: 94% of lines overall, with `main.py` at 0% and `bootstrap.py` at 64%.
+
+What stays uncovered, and why:
+
+- `domain/kinds.py` `Topic.__repr__` and `assistant/catalog.py` `to_json`'s `Topic` branch: unreachable; see the issue "Topics are handled as plain dataclasses".
+- `handlers/series.py` lines 199 and 204: reached only when a recurring occurrence has lost its date; see "A recurring occurrence can lose its date".
+- `persistence/interface.py` `ItemQuery` checks for `on` and `match` values and `persistence/db.py`'s `TypeError` translation: the builder rejects these values first, so only a direct caller could reach them.
+- `operations/__init__.py`'s duplicate-operation guard, `assistant/catalog.py`'s fallback `cannot run`, `context.now()`, and `Timed`'s guard against reading `item` recursively: defensive lines that the current operations never reach.
+
+## Findings
+
+Testing found 22 problems, now in [issues.md](../issues.md) with a severity, a cause, a suggested fix, and the tests that show each one. None was fixed as part of this work. In short:
+
+- **High**: a held confirmation can delete or edit a different item than the one the user approved (SQLite reuses ids, and the token holds only the id); the web API serves any `Host`, so a web page can take it over through DNS rebinding.
+- **Medium**: integers and dates past their limits crash calls (web 500, console traceback); record values are silently rounded, and an infinite value breaks later reads; concurrent lists store recurring occurrences twice; a series far from its anchor makes every list slow; no length limits on text; `javascript:` / `data:` links are accepted; the DB password is logged; ANSI escapes reach the terminal.
+- **Low**: user name not validated; forgeable log lines; deep JSON gives 500; MCP retried calls settle any tool's confirmation; no cap on tool calls per model reply; Ctrl+C ends the console with a traceback; slash tags cannot be renamed on the web; a recurring occurrence can lose its date; SQLite foreign keys are off; topics are handled as plain dataclasses; the console's summary defaults use the system date.
+
+The test suite also had problems of its own, now fixed: the MySQL cases errored without a local server and carried a hard-coded database password; `test_db.py` mixed five repositories in 450 lines; tests sat outside their layer (`test_console_app.py` at the integration root, a schema-upgrade test among the series tests); and several files kept private copies of the same clock and fixtures.

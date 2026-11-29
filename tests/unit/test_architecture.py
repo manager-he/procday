@@ -1,7 +1,6 @@
 import ast
 from pathlib import Path
 
-
 SOURCE = Path(__file__).parents[2] / "src" / "procday"
 
 
@@ -54,3 +53,18 @@ def test_mcp_is_its_own_front_end():
     for front_end in ("presentation/console", "presentation/web"):
         for path, name in imported_modules(front_end):
             assert not name.startswith(("procday.presentation.mcp", "fastmcp")), path
+
+
+def test_the_app_logger_can_also_write_to_stdout(capsys):
+    """Only scripts and tests use the console handler; the programs log to their file only."""
+    import logging
+
+    from procday.logging.logging import setup_applevel_logger
+    from tests.conftest import LOG_FILE
+
+    try:
+        setup_applevel_logger("procday-test-console", console=True).info("to stdout")
+        assert "to stdout" in capsys.readouterr().out
+    finally:
+        logging.getLogger("procday-test-console").handlers.clear()
+        setup_applevel_logger(file_name=LOG_FILE, console=False)

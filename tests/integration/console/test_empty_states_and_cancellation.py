@@ -1,5 +1,6 @@
 from datetime import date, timedelta
-from procday.domain.kinds import TASK, EVENT
+
+from procday.domain.kinds import EVENT, TASK
 
 
 def test_empty_lists_and_empty_tag_catalog_are_explained(app_service, run_app):

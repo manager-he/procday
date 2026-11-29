@@ -2,11 +2,21 @@ from datetime import date, time
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import create_engine, func, inspect, select, MetaData
-from sqlalchemy.orm import Session
+from sqlalchemy import MetaData, create_engine, func, inspect, select
 from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlalchemy.orm import Session
 
-from procday.database.dbmodel import Base, Event, Item, Recorder, Recurrence, Reminder, Tag, Task, User
+from procday.database.dbmodel import (
+    Base,
+    Event,
+    Item,
+    Recorder,
+    Recurrence,
+    Reminder,
+    Tag,
+    Task,
+    User,
+)
 
 MYSQL_URL = "mysql+pymysql://root:procnow@localhost:3306/test_db"
 

@@ -10,26 +10,10 @@ from fastmcp.client.elicitation import ElicitResult
 
 from procday.domain.errors import NotFoundError
 from procday.domain.kinds import TASK
-from procday.persistence.factory import PersistenceFactory
-from procday.presentation.mcp.server import NO_ELICITATION, NOT_CHANGED, build_server
+from procday.presentation.mcp.server import NO_ELICITATION, NOT_CHANGED
 from procday.service.assistant.catalog import ToolCatalog
-from procday.service.service import Service
 
 ERAS = ["auto", "legacy"]
-
-
-@pytest.fixture
-def service():
-    factory = PersistenceFactory()
-    factory.config_db("sqlite://")
-    service = Service(factory, confirmations=True)
-    service.set_up_user("Tester")
-    return service
-
-
-@pytest.fixture
-def server(service):
-    return build_server(ToolCatalog(service))
 
 
 def answering(value, asked):
@@ -53,12 +37,15 @@ def text(result):
     return result.content[0].text
 
 
-def test_every_catalog_tool_is_served_with_its_schema(server, service):
+def list_tools(server):
     async def listed():
         async with Client(server) as client:
             return await client.list_tools()
+    return asyncio.run(listed())
 
-    tools = {tool.name: tool for tool in asyncio.run(listed())}
+
+def test_every_catalog_tool_is_served_with_its_schema(server, service):
+    tools = {tool.name: tool for tool in list_tools(server)}
     specs = ToolCatalog(service).specs()
     assert set(tools) == {spec.name for spec in specs}
     create = next(spec for spec in specs if spec.name == "create_task")

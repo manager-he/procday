@@ -1,8 +1,9 @@
 from datetime import date, timedelta
 
+from fastapi.testclient import TestClient
+
 from procday.bootstrap import build_service
 from procday.presentation.web.api.app import create_app
-from fastapi.testclient import TestClient
 
 TODAY = date.today().isoformat()
 

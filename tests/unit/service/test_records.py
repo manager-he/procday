@@ -2,6 +2,7 @@ from datetime import date, time
 from decimal import Decimal
 
 import pytest
+
 from procday.domain.kinds import RECORD
 from procday.service.topics import TAGS
 
