@@ -50,5 +50,7 @@ def build_assistant(service: ServiceInterface, model: Optional[str] = None) -> O
     name = model or os.environ.get(MODEL_ENV)
     if not name:
         return None
-    from procday.llm.litellm_model import LiteLLMChatModel  # Imported only when used: LiteLLM loads slowly.
+    from procday.llm.litellm_model import (
+        LiteLLMChatModel,  # Imported only when used: LiteLLM loads slowly.
+    )
     return Assistant(ToolCatalog(service), LiteLLMChatModel(name))

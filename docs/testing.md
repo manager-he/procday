@@ -1,7 +1,7 @@
 # Testing
 
 ```sh
-uv run pytest                                  # everything; must pass before you finish (~11 s)
+uv run pytest                                  # everything; must pass before you finish (~8 s)
 uv run pytest --cov                            # with line and branch coverage (settings in pyproject.toml)
 uv run pytest tests/unit/service               # one layer
 uv run pytest -rx                              # also list the known-issue tests and their issues
@@ -9,7 +9,7 @@ uv run pytest --runxfail tests/integration/web # run known-issue tests as normal
 PROCDAY_TEST_MYSQL_URL=mysql+pymysql://user:pass@localhost:3306/test_db uv run pytest   # adds the MySQL cases
 ```
 
-The suite has about 1,000 tests: 940 pass, 75 are [known-issue tests](#known-issue-tests) that fail on purpose until their issue is fixed, and 4 MySQL cases are skipped unless a server is configured. No test sleeps, needs a server or the network, or depends on the wall clock or machine speed.
+The suite has about 1,040 tests: 1,024 pass, 14 are [known-issue tests](#known-issue-tests) that fail on purpose until their issue is fixed, and 4 MySQL cases are skipped unless a server is configured. No test sleeps, needs a server or the network, or depends on the wall clock or machine speed.
 
 ## Goals
 
@@ -99,15 +99,15 @@ Each threat below is tested in the layer that must stop it, and again through a 
 | Broken ownership | get, update, delete, rename, and materialize across users; ids of another kind | persistence, service, web | Safe; the repository's `get` is unscoped by design, and `_load` checks the owner |
 | Mass assignment | `id`, `user_id`, `recurrence_id`, `completed_at`, `status` on create, `recurrence` on update | service, web, MCP | Safe: rejected, nothing stored |
 | Type confusion | Lists, dicts, bytes, bools, floats, and strings where other types belong | service, web, MCP | Safe: `InvalidInputError` / 422 |
-| Confirmation bypass | Guessed, reused, expired, foreign, and stale tokens; a model calling `confirm`; MCP state replay | service, assistant, console, MCP | **Two issues**: a stale token can delete a different item (High); MCP state settles any tool (Low) |
-| Prompt injection | Instructions stored in a title; a model looping or bursting tool calls | assistant | Deletes still wait for the human; **no cap on calls per reply** (Low) |
+| Confirmation bypass | Guessed, reused, expired, foreign, and stale tokens; a model calling `confirm`; MCP state replay | service, assistant, console, MCP | Safe in the service: `confirm` re-asks the question and refuses if it changed, and ids are never reused; **open**: MCP state settles any tool (Low) |
+| Prompt injection | Instructions stored in a title; a model looping or bursting tool calls | assistant | Safe: deletes wait for the human; at most 16 calls run per reply |
 | Cross-site requests | Simple POSTs (text/plain, form, multipart, no type), CORS reads and preflights | web | Safe: no write without a JSON content type; no CORS grant |
 | DNS rebinding | Requests with a foreign `Host` | web | **Open** (High): any host is served |
 | Path traversal | Encoded and double-encoded `..` paths out of the frontend folder; `--frontend` names | web | Safe |
-| Denial of service | Huge numbers, extreme dates, huge text, many tags, deep JSON, old series, concurrent lists | all | **Several open**: crashes (500, console traceback), slow lists, duplicate rows |
-| Stored XSS | `javascript:` and `data:` links | service, web | **Open** (Medium) |
+| Denial of service | Huge numbers, extreme dates, huge text, many tags, deep JSON, old series, concurrent lists | all | Safe in the service (limits on numbers, dates, text, and tags; calls run one at a time); **open**: deep JSON gives 500 (web) |
+| Stored XSS | `javascript:` and `data:` links | service, web | Safe: only `http`, `https`, and `mailto` links |
 | Terminal injection | ANSI escapes in stored text shown by the console | console | **Open** (Medium) |
-| Secrets and privacy in logs | DB password, item content, tokens, forged lines | persistence, service | Tokens and content stay out; **password logged** (Medium); **forgeable lines** (Low) |
+| Secrets and privacy in logs | DB password, item content, tokens, forged lines | persistence, service | Safe: password hidden, caller text logged with `repr` |
 | Unsafe defaults at startup | Console and MCP start with confirmations on; web binds 127.0.0.1; MCP refuses to start without a user | entry points | Safe |
 
 ## Coverage report
@@ -116,29 +116,40 @@ Measured with `uv run pytest --cov` (line and branch). Abstract methods and prot
 
 | Layer | Statements | Lines | Branches |
 | --- | ---: | ---: | ---: |
-| Domain (`domain/`) | 159 | 99.4% | — |
-| Persistence (`persistence/`, `database/`) | 424 | 99.3% | 97.1% (68/70) |
-| Service (`service/` without assistant) | 1,190 | 99.5% | 97.0% (196/202) |
-| Assistant and tools (`service/assistant/`) | 267 | 99.3% | 96.1% (73/76) |
+| Domain (`domain/`) | 170 | 100% | — |
+| Persistence (`persistence/`, `database/`) | 434 | 99.5% | 97.1% (68/70) |
+| Service (`service/` without assistant) | 1,227 | 99.5% | 97.3% (216/222) |
+| Assistant and tools (`service/assistant/`) | 272 | 99.6% | 97.4% (76/78) |
 | Model adapter (`llm/`) | 51 | 100% | 100% |
 | Composition (`bootstrap.py`, `main.py`, `dev_data.py`, `logging/`) | 102 | 99.0% | 100% |
-| **Total without presentation** | **2,193** | **99.4%** | **97.0% (355/366)** |
+| **Total without presentation** | **2,256** | **99.6%** | **97.4% (378/388)** |
 
 Baseline before this reorganization: 94% of lines overall, with `main.py` at 0% and `bootstrap.py` at 64%.
 
 What stays uncovered, and why:
 
-- `domain/kinds.py` `Topic.__repr__` and `assistant/catalog.py` `to_json`'s `Topic` branch: unreachable; see the issue "Topics are handled as plain dataclasses".
-- `handlers/series.py` lines 199 and 204: reached only when a recurring occurrence has lost its date; see "A recurring occurrence can lose its date".
+- `handlers/series.py` `_create_next`'s checks for a missing date or anchor: unreachable now that a recurring occurrence keeps its date.
 - `persistence/interface.py` `ItemQuery` checks for `on` and `match` values and `persistence/db.py`'s `TypeError` translation: the builder rejects these values first, so only a direct caller could reach them.
 - `operations/__init__.py`'s duplicate-operation guard, `assistant/catalog.py`'s fallback `cannot run`, `context.now()`, and `Timed`'s guard against reading `item` recursively: defensive lines that the current operations never reach.
 
 ## Findings
 
-Testing found 22 problems, now in [issues.md](../issues.md) with a severity, a cause, a suggested fix, and the tests that show each one. None was fixed as part of this work. In short:
+Testing found 22 problems. The 15 outside the presentation layer are fixed, and their tests, once known-issue tests, now guard against regressions:
 
-- **High**: a held confirmation can delete or edit a different item than the one the user approved (SQLite reuses ids, and the token holds only the id); the web API serves any `Host`, so a web page can take it over through DNS rebinding.
-- **Medium**: integers and dates past their limits crash calls (web 500, console traceback); record values are silently rounded, and an infinite value breaks later reads; concurrent lists store recurring occurrences twice; a series far from its anchor makes every list slow; no length limits on text; `javascript:` / `data:` links are accepted; the DB password is logged; ANSI escapes reach the terminal.
-- **Low**: user name not validated; forgeable log lines; deep JSON gives 500; MCP retried calls settle any tool's confirmation; no cap on tool calls per model reply; Ctrl+C ends the console with a traceback; slash tags cannot be renamed on the web; a recurring occurrence can lose its date; SQLite foreign keys are off; topics are handled as plain dataclasses; the console's summary defaults use the system date.
+- a held confirmation runs only if the service would still ask the same question, and item ids are never reused, so a yes can no longer delete or edit an item the user was not asked about;
+- the service runs one call at a time, so concurrent web requests no longer store recurring occurrences twice;
+- out-of-range integers and dates near the calendar limits no longer crash calls;
+- text has length limits (title 255, description 10,000, location 255, link 500, unit 20 characters) and an item has at most 20 tags;
+- record values must fit the column (10 digits before the point, 2 after);
+- listing skips ahead to the window instead of walking from the series anchor;
+- event links must be `http`, `https`, or `mailto`;
+- the database password is hidden in the log, and caller text is logged with `repr`;
+- the user's name is checked;
+- one model reply runs at most 16 tool calls;
+- a recurring occurrence keeps its date;
+- SQLite enforces foreign keys;
+- kinds print as their label and serialize as it.
+
+The 7 still open are in the presentation layer; [issues.md](../issues.md) lists them with a severity, a cause, a suggested fix, and their known-issue tests, plus one Low limit of the fix for concurrent calls (two programs on one database file).
 
 The test suite also had problems of its own, now fixed: the MySQL cases errored without a local server and carried a hard-coded database password; `test_db.py` mixed five repositories in 450 lines; tests sat outside their layer (`test_console_app.py` at the integration root, a schema-upgrade test among the series tests); and several files kept private copies of the same clock and fixtures.

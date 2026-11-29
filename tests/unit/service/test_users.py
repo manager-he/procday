@@ -6,7 +6,6 @@ from procday.domain.errors import ConflictError, InvalidInputError, NotFoundErro
 from procday.domain.kinds import TASK
 from procday.persistence.factory import PersistenceFactory
 from procday.service.service import Service
-from tests.known_issues import known_issue
 
 
 @pytest.fixture
@@ -48,7 +47,6 @@ def test_set_up_in_memory():
     assert service.user().id == user.id
 
 
-@known_issue("User name is not validated")
 @pytest.mark.parametrize("name", ["", "   ", None, "n" * 10_000, 42])
 def test_a_bad_name_is_invalid_input(fresh, name):
     with pytest.raises(InvalidInputError):

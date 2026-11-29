@@ -10,7 +10,6 @@ from procday.domain.kinds import TASK
 from procday.service.assistant.agent import Assistant
 from procday.service.assistant.catalog import ToolCatalog
 from tests.fakes import ScriptedModel
-from tests.known_issues import known_issue
 
 SECRET = "my bank PIN is 4321"
 
@@ -45,13 +44,11 @@ def test_rejected_tool_calls_are_logged_as_warnings(confirming_service, log):
     assert "get_task id=999" in warning.getMessage()
 
 
-@known_issue("Log lines carry unescaped caller text")
 def test_a_tool_argument_cannot_forge_a_log_line(confirming_service, log):
     ToolCatalog(confirming_service).call("get_task", {"id": "1\n2026-01-01 - procday - ERROR - forged"})
     assert all("\n" not in message for message in messages(log))
 
 
-@known_issue("Log lines carry unescaped caller text")
 def test_a_conversation_id_cannot_forge_a_log_line(confirming_service, log):
     assistant = Assistant(ToolCatalog(confirming_service), ScriptedModel())
     with pytest.raises(NotFoundError):

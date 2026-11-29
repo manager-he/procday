@@ -8,7 +8,15 @@ from pydantic import Field
 from procday.domain.item import RECORD_CLASS_DEFAULT
 from procday.domain.kinds import RECORD
 from procday.service.operations.base import (
-    Fields, Notes, Tags, Title, WindowEnd, WindowStart, choice, day, item_operations,
+    Fields,
+    Notes,
+    Tags,
+    Title,
+    WindowEnd,
+    WindowStart,
+    choice,
+    day,
+    item_operations,
 )
 from procday.service.vocabulary import RECORD_ORDERS
 

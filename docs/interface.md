@@ -88,7 +88,7 @@ The console composition root is `src/procday/main.py`. The presentation package 
 ## How a call runs
 
 1. `Service` asks `ServiceContext` for the user's id, opens one unit of work for the whole call, and passes the call to `RequestDirector` ([requests](src/procday/service/requests.py)).
-2. The director looks up the (topic, action) pair's [operation](#operations) and rejects any name it does not accept (and any action the topic does not support), then runs one `RequestBuilder.set_*` step per name. Each step normalizes and checks its own value: non-empty title and unit, finite `Decimal` value, status from the kind's list, list choices (`by`, `order`, `match`), `days` of at least 0, tags trimmed and lowercased (30 characters at most), record class defaulted.
+2. The director looks up the (topic, action) pair's [operation](#operations) and rejects any name it does not accept (and any action the topic does not support), then runs one `RequestBuilder.set_*` step per name. Each step normalizes and checks its own value: non-empty title and unit, a `Decimal` value with at most 10 digits before the decimal point and 2 after (`RECORD_VALUE_DIGITS`, `RECORD_VALUE_PLACES`), an event link starting with `http:`, `https:`, or `mailto:` (`LINK_SCHEMES`), text no longer than its limit (title 255, description 10,000, location 255, link 500, unit 20 characters; [domain/item.py](src/procday/domain/item.py)), at most 20 tags per item (`MAX_TAGS`), whole numbers (ids, priority, interval, counts) no larger than `MAX_STORED_INT` (2^63-1), status from the kind's list, list choices (`by`, `order`, `match`), `days` of at least 0, tags trimmed and lowercased (30 characters at most), record class defaulted.
 3. `RequestBuilder.build()` checks the required parts (an item id when the action targets one item, required values) and returns a frozen `Request`.
 4. `Service` hands the request to the topic's handler in [handlers](src/procday/service/handlers/):
    * [ItemHandler](src/procday/service/handlers/base.py) subclasses per item kind: [TaskHandler](src/procday/service/handlers/tasks.py), [EventHandler](src/procday/service/handlers/events.py), [ReminderHandler](src/procday/service/handlers/reminders.py), [RecordHandler](src/procday/service/handlers/records.py). The base fixes the steps (load the user's item, apply, check item, store, after-update hook); subclasses fill in the hooks and their own listing. Handlers only enforce rules that span fields or need stored data, such as a reminder time needing a date or a record date that cannot be cleared.
@@ -120,7 +120,7 @@ Accepted names (`*` = required on create):
 | TASK | title\*, description, target_date, target_time, ddl_date, ddl_time, tags, priority (default 4), recurrence (create only), status (update only: todo, completed) | start, end or days (from today; default today and the next 60 days), by = begin or deadline, include_undated, include_past_unfinished, status = todo or completed, order = date, priority, or completion |
 | EVENT | title\*, description, begin_date, begin_time, end_date, end_time, tags, location, link, recurrence (create only), status (update only: todo, in progress, completed, missed) | start, end (default today), match = starting or spanning |
 | REMINDER | title\*, description, begin_date, begin_time (needs a date), tags, status (update only: todo, completed) | include_finished, tag |
-| RECORD | title\*, value\* (finite `Decimal`), unit\*, description, record_date (default today), record_class (default `daily record`), tags | start\*, end\*, tag, order = date or newest |
+| RECORD | title\*, value\* (`Decimal`, at most 10 digits before the point and 2 after), unit\*, description, record_date (default today), record_class (default `daily record`), tags | start\*, end\*, tag, order = date or newest |
 
 Anything else, including `id`, `user_id`, `recurrence_id`, and `completed_at`, raises `InvalidInputError`. For tasks, `completed_at` follows the status: set when it becomes completed, cleared otherwise.
 
@@ -146,7 +146,7 @@ Anything else, including `id`, `user_id`, `recurrence_id`, and `completed_at`, r
 
 ## Recurrence (Recurrence 01, Event 01)
 
-* A task or event created with `recurrence=RecurrenceRule(...)` stores the rule and links to it. Frequency is daily, weekly, monthly, or yearly; interval must be at least 1.
+* A task or event created with `recurrence=RecurrenceRule(...)` stores the rule and links to it. Frequency is daily, weekly, monthly, or yearly; interval must be at least 1. An occurrence keeps its date: clearing `target_date` / `begin_date` of a recurring item raises `InvalidInputError`. An occurrence whose deadline or end would fall after 9999-12-31 is not created.
 * Listing tasks or events, and the agenda, first store the missing occurrences of the user's series in the window (they are real rows so they can be completed or edited). This is the one write step inside a read.
 * [Series](src/procday/service/handlers/series.py) does this work inside the caller's unit of work and is shared by the task and event handlers. The same module holds the rule date math (`rule_dates`, `dates_between`, `next_date_after`: counting starts at the anchor date; monthly and yearly steps clamp to the month's last day) and the series helpers (`anchor_of`, `is_finished`, `template_of`, `copy_on`).
 * Next occurrence: when a recurring task becomes completed, or a recurring event becomes completed or missed, the next occurrence after it is created if the rule allows one.
@@ -159,12 +159,12 @@ Anything else, including `id`, `user_id`, `recurrence_id`, and `completed_at`, r
 * Sensitive requests: deleting any item; renaming a tag into an existing tag (merge); updating a shared field of a recurring task or event to a new value (empty values `None`, `""`, `[]` count as equal).
 * Each handler decides through `Handler.confirmation(request, uow) -> Optional[str]` (default `None`). `ItemHandler` asks on delete and calls `_update_question` on update; tasks and events use `Series.edit_question`; `TagHandler` asks on a merge. The hook only reads.
 * A sensitive call raises `ConfirmationRequired(token, message)` (in [errors](src/procday/domain/errors.py)) and changes nothing. [Confirmations](src/procday/service/confirmation.py) holds the built request for 5 minutes.
-* `confirm(token) -> Any`: run the held request and return what the original call would have returned. A token works once; an unknown or expired token raises `NotFoundError`. To decline, do nothing.
+* `confirm(token) -> Any`: run the held request and return what the original call would have returned. A token works once; an unknown or expired token raises `NotFoundError`. Before running, the service asks the handler's question again: if it differs from the one the user was asked (the item was renamed or replaced, the series grew, the tag counts changed), nothing runs and `ConflictError` is raised. To decline, do nothing.
 
 ## User (User 01)
 
 * `user() -> Optional[User]`: The app's user, or `None` before first-launch setup.
-* `set_up_user(name, email=None, address=None) -> User`: Create the app's user; raises `ConflictError` if it exists. Any other call before setup raises `NotFoundError`.
+* `set_up_user(name, email=None, address=None) -> User`: Create the app's user; the name is trimmed, must not be empty, and has at most 30 characters (`USER_NAME_MAX_LENGTH`), else `InvalidInputError`. Raises `ConflictError` if the user exists. Any other call before setup raises `NotFoundError`.
 
 ## Assistant and tools (Assistant 01-05, MCP 01-02)
 
@@ -195,7 +195,7 @@ The service's operations as model tools, defined once for the assistant and the 
 
 ### Assistant ([agent](src/procday/service/assistant/agent.py))
 
-* `ask(message, conversation_id=None) -> AgentReply`: start or continue a conversation. A turn sends the system prompt and history to the model, runs the tools it calls, and repeats until the model answers in text, for at most `MAX_TOOL_ROUNDS` (8) rounds.
+* `ask(message, conversation_id=None) -> AgentReply`: start or continue a conversation. A turn sends the system prompt and history to the model, runs the tools it calls, and repeats until the model answers in text, for at most `MAX_TOOL_ROUNDS` (8) rounds. At most `MAX_CALLS_PER_REPLY` (16) tool calls run per model reply; the rest are answered with an error result.
 * When a call needs confirmation, the turn stops with `reply.pending` set. Later calls in the same model message are answered with "not run" so the chat stays valid.
 * `resolve(conversation_id, token, approve) -> AgentReply`: on yes the catalog runs `confirm(token)` and the model reports the result. On no the reply is the fixed `DECLINED_REPLY` ("OK, nothing changed."), not model text, because a model can misreport a declined change as done; the model sees the decline in its history. A new `ask` while a question is pending declines it.
 * `end(conversation_id)`: forget it.

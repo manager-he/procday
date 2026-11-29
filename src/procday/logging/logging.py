@@ -1,5 +1,6 @@
 import logging
 import sys
+
 APP_LOGGER_NAME = "procday"
 
 # create app level logger

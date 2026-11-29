@@ -12,7 +12,6 @@ from procday.domain.item import Event, Recorder, Reminder, Task
 from procday.domain.kinds import EVENT, RECORD, REMINDER, TASK
 from procday.domain.user import User
 from procday.persistence.interface import ItemQuery
-from tests.known_issues import known_issue
 
 SQL_PAYLOADS = [
     "'; DROP TABLE item; --",
@@ -111,7 +110,6 @@ def test_an_item_cannot_be_created_without_an_owner(db_factory):
             uow.items.create(Task("orphan"))
 
 
-@known_issue("A confirmation can run on another item than the one it asked about")
 def test_ids_of_deleted_items_are_not_reused(db_factory, db_owner):
     with db_factory.create_unit_of_work() as uow:
         first = uow.items.create(Task("first", user_id=db_owner.id))
@@ -120,7 +118,6 @@ def test_ids_of_deleted_items_are_not_reused(db_factory, db_owner):
     assert second.id != first.id
 
 
-@known_issue("SQLite does not enforce foreign keys")
 def test_an_item_cannot_point_at_a_missing_user(db_factory):
     with pytest.raises(ConflictError):
         with db_factory.create_unit_of_work() as uow:
@@ -146,14 +143,12 @@ def test_database_rejections_become_domain_errors(db_factory, db_owner, bad):
             uow.items.create(bad)
 
 
-@known_issue("Out-of-range integers crash calls")
 def test_an_id_beyond_the_database_range_is_invalid_input(db_factory, db_owner):
     with db_factory.create_unit_of_work() as uow:
         with pytest.raises(InvalidInputError):
             uow.items.get(2**64, TASK)
 
 
-@known_issue("Out-of-range integers crash calls")
 def test_a_priority_beyond_the_database_range_is_invalid_input(db_factory, db_owner):
     with pytest.raises(InvalidInputError):
         with db_factory.create_unit_of_work() as uow:

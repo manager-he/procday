@@ -7,7 +7,11 @@ from procday.domain.item import Event
 from procday.domain.kinds import EVENT
 from procday.persistence.interface import ItemQuery, UnitOfWork
 from procday.service.clock import Clock
-from procday.service.handlers.base import ItemHandler, check_not_before, check_time_has_date
+from procday.service.handlers.base import (
+    ItemHandler,
+    check_not_before,
+    check_time_has_date,
+)
 from procday.service.handlers.series import Series
 from procday.service.requests import Request
 

@@ -8,23 +8,52 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError, StatementError
 from sqlalchemy.orm import Session, selectinload
 
-from .interface import AnyItem, ItemQuery, ItemRepository, RecurrenceRepository, TagRepository, UserRepository
 from procday.database.dbmodel import (
     Event as DBEvent,
+)
+from procday.database.dbmodel import (
     Item as DBItem,
+)
+from procday.database.dbmodel import (
     ItemTag as DBItemTag,
+)
+from procday.database.dbmodel import (
     Recorder as DBRecorder,
+)
+from procday.database.dbmodel import (
     Recurrence as DBRecurrence,
+)
+from procday.database.dbmodel import (
     Reminder as DBReminder,
+)
+from procday.database.dbmodel import (
     Tag as DBTag,
+)
+from procday.database.dbmodel import (
     Task as DBTask,
+)
+from procday.database.dbmodel import (
     User as DBUser,
 )
-from procday.domain.errors import ConflictError, InvalidInputError, NotFoundError, ProcdayError
+from procday.domain.errors import (
+    ConflictError,
+    InvalidInputError,
+    NotFoundError,
+    ProcdayError,
+)
 from procday.domain.item import CANCELLED, Event, Recorder, Reminder, Task
 from procday.domain.kinds import EVENT, RECORD, REMINDER, TASK, ItemKind, kind_of
 from procday.domain.recurrence import Recurrence, RecurrenceRule
 from procday.domain.user import User
+
+from .interface import (
+    AnyItem,
+    ItemQuery,
+    ItemRepository,
+    RecurrenceRepository,
+    TagRepository,
+    UserRepository,
+)
 
 
 def _translates_db_errors(method):
@@ -39,7 +68,7 @@ def _translates_db_errors(method):
             raise ConflictError(str(error.orig)) from error
         except StatementError as error:
             raise InvalidInputError(str(error.orig)) from error
-        except (TypeError, ValueError) as error:
+        except (TypeError, ValueError, OverflowError) as error:
             raise InvalidInputError(str(error)) from error
 
     return wrapped
@@ -174,6 +203,7 @@ class DBItemRepository(ItemRepository):
     def __init__(self, session: Session) -> None:
         self.session = session
 
+    @_translates_db_errors
     def get[T](self, item_id: int, kind: ItemKind[T]) -> Optional[T]:
         db_item = self._get_db_item(item_id, kind)
         return self._to_domain_item(db_item) if db_item is not None else None

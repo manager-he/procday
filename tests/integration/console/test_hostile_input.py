@@ -6,6 +6,7 @@ from datetime import date
 
 import pytest
 
+from procday.domain.item import TITLE_MAX_LENGTH
 from procday.domain.kinds import EVENT, REMINDER, TASK
 from tests.known_issues import known_issue
 
@@ -36,29 +37,26 @@ def test_control_characters_in_stored_text_are_not_sent_to_the_terminal(app_serv
     assert "before" in shown and not any(char in shown for char in "\x1b\x07\x08\x7f\r")
 
 
-@known_issue("Out-of-range integers crash calls")
 @pytest.mark.parametrize("section, action", [("1", "4"), ("1", "5"), ("2", "4"), ("3", "4"), ("4", "4")])
 def test_an_id_too_large_to_store_is_an_error_not_a_crash(app_service, run_app, section, action):
     output = crash_free(run_app, app_service, [section, action, "99999999999999999999", "b", "q"])
     assert any(line.startswith("Error:") for line in output) and output[-1] == "Goodbye."
 
 
-@known_issue("Out-of-range integers crash calls")
 def test_a_priority_too_large_to_store_is_an_error_not_a_crash(app_service, run_app):
     output = crash_free(run_app, app_service, ["1", "3", "Huge", "", "", "", "9" * 30, "", "n", "b", "q"])
     assert any(line.startswith("Error:") for line in output)
 
 
-@known_issue("Dates near the calendar limits crash calls")
 def test_a_summary_for_the_last_week_of_the_calendar_is_not_a_crash(app_service, run_app):
     output = crash_free(run_app, app_service, ["5", "1", "9999-12-31", "b", "q"])
     assert output[-1] == "Goodbye."
 
 
-def test_a_huge_line_of_text_is_accepted_as_a_title(app_service, run_app):
-    title = "x" * 50_000
-    run_app(app_service, ["3", "2", title, "", "", "", "b", "q"])
-    assert app_service.list(REMINDER)[0].title == title
+def test_a_title_up_to_the_limit_is_kept_and_a_longer_one_is_an_error(app_service, run_app):
+    output = run_app(app_service, ["3", "2", "x" * 50_000, "", "", "", "3", "2", "x" * TITLE_MAX_LENGTH, "", "", "", "b", "q"])
+    assert f"Error: title must be at most {TITLE_MAX_LENGTH} characters" in output
+    assert [reminder.title for reminder in app_service.list(REMINDER)] == ["x" * TITLE_MAX_LENGTH]
 
 
 def test_an_item_of_another_kind_cannot_be_edited_through_its_id(app_service, run_app):

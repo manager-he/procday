@@ -1,6 +1,11 @@
 """One handler per topic: item kinds (tasks, events, reminders, records) and reports."""
 
-from procday.service.handlers.base import CompositeHandler, Handler, ItemHandler, ReportHandler
+from procday.service.handlers.base import (
+    CompositeHandler,
+    Handler,
+    ItemHandler,
+    ReportHandler,
+)
 from procday.service.handlers.events import EventHandler
 from procday.service.handlers.records import RecordHandler
 from procday.service.handlers.reminders import ReminderHandler

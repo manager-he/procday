@@ -9,7 +9,12 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from procday.domain.user import User
-from procday.persistence.db import DBItemRepository, DBRecurrenceRepository, DBTagRepository, DBUserRepository
+from procday.persistence.db import (
+    DBItemRepository,
+    DBRecurrenceRepository,
+    DBTagRepository,
+    DBUserRepository,
+)
 from procday.persistence.memory import InMemoryUserRepository
 
 

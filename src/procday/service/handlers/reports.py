@@ -19,13 +19,25 @@ from procday.service.clock import Clock
 from procday.service.handlers.base import CompositeHandler, Handler, ReportHandler
 from procday.service.handlers.series import anchor_of
 from procday.service.requests import Action, Request, RequestBuilder
-from procday.service.topics import AGENDA, DAILY_AGENDA, MONTHLY_OVERVIEW, TAGS, UNITS, WEEKLY_SUMMARY
+from procday.service.topics import (
+    AGENDA,
+    DAILY_AGENDA,
+    MONTHLY_OVERVIEW,
+    TAGS,
+    UNITS,
+    WEEKLY_SUMMARY,
+)
+
+
+def week_of(day: date) -> Tuple[date, date]:
+    """Monday and Sunday of the week holding `day`; the calendar's last week ends on its last day."""
+    start = day - timedelta(days=day.weekday())
+    return start, start + timedelta(days=min(6, (date.max - start).days))
 
 
 def build_weekly_summary(tasks: List[Task], reference_date: date) -> WeeklySummary:
     """Completed and unfinished tasks for the Monday-to-Sunday week containing the reference date."""
-    week_start = reference_date - timedelta(days=reference_date.weekday())
-    week_end = week_start + timedelta(days=6)
+    week_start, week_end = week_of(reference_date)
     completed = [
         task
         for task in tasks
@@ -139,8 +151,7 @@ class WeeklySummaryHandler(ReportHandler[WeeklySummary]):
 
     def _report(self, request: Request, uow: UnitOfWork) -> WeeklySummary:
         reference_date = request.values.get("reference_date") or self._clock.today()
-        week_start = reference_date - timedelta(days=reference_date.weekday())
-        week_end = week_start + timedelta(days=6)
+        week_start, week_end = week_of(reference_date)
         queries = [ItemQuery(TASK, request.user_id, completed_between=(week_start, week_end))] + [
             ItemQuery(TASK, request.user_id, start=week_start, end=week_end, on=on, statuses=UNFINISHED_STATUSES)
             for on in ("begin", "end")

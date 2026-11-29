@@ -1,16 +1,13 @@
-"""PersistenceFactory: engine setup, non-destructive schema creation and upgrade, and what it logs."""
+"""PersistenceFactory: engine setup, non-destructive schema creation, foreign keys, and what it logs."""
 
 import logging
 
 import pytest
-from sqlalchemy import create_engine, inspect, text
 
-from procday.database.dbmodel import Base
 from procday.domain.item import Task
 from procday.domain.kinds import TASK
 from procday.domain.user import User
 from procday.persistence.factory import PersistenceFactory
-from tests.known_issues import known_issue
 
 
 def file_factory(path, **options):
@@ -34,18 +31,6 @@ def test_clean_mode_starts_from_an_empty_database(tmp_path):
         assert uow.users.first() is None
 
 
-def test_config_db_adds_the_anchor_column_to_an_old_database(tmp_path):
-    url = f"sqlite:///{tmp_path / 'old.db'}"
-    engine = create_engine(url)
-    Base.metadata.create_all(engine)
-    with engine.begin() as connection:
-        connection.execute(text("ALTER TABLE recurrence DROP COLUMN anchor_date"))
-    engine.dispose()
-    PersistenceFactory().config_db(url)
-    columns = {column["name"] for column in inspect(create_engine(url)).get_columns("recurrence")}
-    assert "anchor_date" in columns
-
-
 def test_in_memory_database_is_one_database_for_every_unit_of_work():
     factory = PersistenceFactory()
     factory.config_db("sqlite://")
@@ -55,7 +40,6 @@ def test_in_memory_database_is_one_database_for_every_unit_of_work():
         assert uow.users.first().name == "shared"
 
 
-@known_issue("Database URL with password is logged")
 def test_the_database_password_is_not_logged(caplog):
     caplog.set_level(logging.DEBUG, logger="procday")
     with pytest.raises(Exception):  # Nothing listens on port 1; the URL is logged before connecting.

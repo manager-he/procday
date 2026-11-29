@@ -13,7 +13,11 @@ from typing import Annotated, Any, List, Literal, Optional, Union
 from pydantic import BaseModel, ConfigDict, Field, PlainSerializer
 
 from procday.domain.item import (
-    DEFAULT_PRIORITY, EVENT_STATUSES, RECORD_CLASS_DEFAULT, REMINDER_STATUSES, TASK_STATUSES,
+    DEFAULT_PRIORITY,
+    EVENT_STATUSES,
+    RECORD_CLASS_DEFAULT,
+    REMINDER_STATUSES,
+    TASK_STATUSES,
 )
 from procday.domain.recurrence import RECURRENCE_FREQUENCIES, RecurrenceRule
 

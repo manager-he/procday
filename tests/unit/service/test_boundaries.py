@@ -17,7 +17,6 @@ from procday.service.topics import (
     WEEKLY_SUMMARY,
 )
 from procday.service.vocabulary import MAX_WINDOW_DAYS
-from tests.known_issues import known_issue
 
 SQLITE_MAX = 2**63 - 1
 
@@ -35,7 +34,6 @@ def test_the_largest_stored_id_is_simply_not_found(service):
         service.get(TASK, SQLITE_MAX)
 
 
-@known_issue("Out-of-range integers crash calls", raises=(OverflowError, AssertionError))
 @pytest.mark.parametrize("call", ["get", "update", "delete"])
 def test_an_id_past_the_storage_limit_is_not_found(service, call):
     with pytest.raises((NotFoundError, InvalidInputError)):
@@ -50,7 +48,6 @@ def test_priority_runs_from_one_up(service):
         service.create(TASK, title="zero", priority=0)
 
 
-@known_issue("Out-of-range integers crash calls", raises=(OverflowError, AssertionError))
 @pytest.mark.parametrize("fields", [
     {"priority": SQLITE_MAX + 1},
     {"target_date": date(2026, 3, 2), "recurrence": RecurrenceRule("daily", interval=SQLITE_MAX + 1)},
@@ -94,17 +91,14 @@ def test_weekly_summary_of_the_first_week(service):
     assert service.report(WEEKLY_SUMMARY, reference_date=date.min).week_start == date.min
 
 
-@known_issue("Dates near the calendar limits crash calls", raises=OverflowError)
 def test_weekly_summary_of_the_last_week(service):
     service.report(WEEKLY_SUMMARY, reference_date=date.max)
 
 
-@known_issue("Dates near the calendar limits crash calls", raises=OverflowError)
 def test_past_unfinished_tasks_before_the_first_date(service):
     assert service.list(TASK, start=date.min, end=date.min, include_past_unfinished=True) == []
 
 
-@known_issue("Dates near the calendar limits crash calls", raises=OverflowError)
 def test_a_recurring_deadline_past_the_last_date(service):
     service.create(TASK, title="due", target_date=date(9999, 12, 25), ddl_date=date(9999, 12, 31),
                    recurrence=RecurrenceRule("daily"))
@@ -192,7 +186,6 @@ def test_record_values_must_be_finite(service, value):
         service.create(RECORD, title="r", value=Decimal(value), unit="USD")
 
 
-@known_issue("Record values outside the stored precision are changed silently")
 @pytest.mark.parametrize("value", ["1e400", "12345678901234567.89", "0.005", "10000000000.00"])
 def test_record_values_the_column_cannot_hold_are_rejected(service, value):
     with pytest.raises(InvalidInputError):

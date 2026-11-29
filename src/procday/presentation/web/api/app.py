@@ -9,7 +9,12 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException
 from starlette.types import Scope
 
-from procday.domain.errors import ConflictError, InvalidInputError, NotFoundError, ProcdayError
+from procday.domain.errors import (
+    ConflictError,
+    InvalidInputError,
+    NotFoundError,
+    ProcdayError,
+)
 from procday.presentation.web.api.routes import router
 from procday.service.interface import ServiceInterface
 from procday.service.timing import TimedService

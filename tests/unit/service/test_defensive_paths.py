@@ -16,7 +16,6 @@ from procday.service.handlers.reports import month_range
 from procday.service.requests import Action, Request
 from procday.service.timing import Timed
 from procday.service.topics import TAGS, UNITS
-from tests.known_issues import known_issue
 
 
 def test_a_report_handler_refuses_every_action_but_report(factory):
@@ -49,7 +48,6 @@ def test_timed_reads_through_and_prints_its_item():
         timed.no_such_field
 
 
-@known_issue("Topics are handled as plain dataclasses")
 def test_kinds_inside_results_become_their_label():
     assert to_json({"kind": RECORD, "list": [TASK, EVENT]}) == {"kind": "record", "list": ["task", "event"]}
 
@@ -72,7 +70,6 @@ def test_record_values_are_read_back_as_decimals(service):
     assert service.get(RECORD, record.id).value == Decimal("7")
 
 
-@known_issue("A recurring occurrence can lose its date")
 @pytest.mark.parametrize("kind, field", [(TASK, "target_date"), (EVENT, "begin_date")])
 def test_a_recurring_occurrence_keeps_its_date(service, kind, field):
     item = service.create(kind, title="daily", **{field: date(2026, 3, 2)}, recurrence=RecurrenceRule("daily"))

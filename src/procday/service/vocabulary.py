@@ -16,7 +16,8 @@ class Action(Enum):
     REPORT = "report"
 
 
-TAG_MAX_LENGTH = 30
+# The largest whole number storage holds (a signed 64-bit integer); ids and counts stay within it.
+MAX_STORED_INT = 2**63 - 1
 # Longest date window for task, event, and agenda lists: listing creates the recurring occurrences in
 # the window, so an unbounded window could write an unbounded number of rows.
 MAX_WINDOW_DAYS = 366

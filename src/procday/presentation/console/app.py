@@ -4,7 +4,14 @@ from procday.domain.errors import ProcdayError
 from procday.domain.user import User
 from procday.presentation.console.confirming import ConfirmingService
 from procday.presentation.console.context import ConsoleContext
-from procday.presentation.console.flows import ask, events, records, reminders, summary, tasks
+from procday.presentation.console.flows import (
+    ask,
+    events,
+    records,
+    reminders,
+    summary,
+    tasks,
+)
 from procday.presentation.console.prompts import CancelFlow, Prompter
 from procday.presentation.console.terminal import Terminal
 from procday.service.assistant.interface import AssistantInterface

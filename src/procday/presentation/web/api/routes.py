@@ -8,13 +8,47 @@ from fastapi import APIRouter, Depends, Request, status
 
 from procday.domain.errors import NotFoundError
 from procday.domain.kinds import ALL_KINDS, EVENT, RECORD, REMINDER, TASK, ItemKind
-from procday.service.interface import ServiceInterface
-from procday.service.vocabulary import EVENT_MATCHES, RECORD_ORDERS, TASK_LIST_BY, TASK_ORDERS
-from procday.service.topics import AGENDA, DAILY_AGENDA, MONTHLY_OVERVIEW, TAGS, UNITS, WEEKLY_SUMMARY
 from procday.presentation.web.api.schemas import (
-    AgendaEntry, DayAgendaOut, EventCreate, EventOut, EventUpdate, In, MonthlyOverviewOut, Out, RecordCreate,
-    RecordOut, RecordUpdate, ReminderCreate, ReminderOut, ReminderUpdate, TagCount, TagRename, TagRenameOut,
-    TaskCreate, TaskOut, TaskStatus, TaskUpdate, UnitCount, UserIn, UserOut, WeeklySummaryOut,
+    AgendaEntry,
+    DayAgendaOut,
+    EventCreate,
+    EventOut,
+    EventUpdate,
+    In,
+    MonthlyOverviewOut,
+    Out,
+    RecordCreate,
+    RecordOut,
+    RecordUpdate,
+    ReminderCreate,
+    ReminderOut,
+    ReminderUpdate,
+    TagCount,
+    TagRename,
+    TagRenameOut,
+    TaskCreate,
+    TaskOut,
+    TaskStatus,
+    TaskUpdate,
+    UnitCount,
+    UserIn,
+    UserOut,
+    WeeklySummaryOut,
+)
+from procday.service.interface import ServiceInterface
+from procday.service.topics import (
+    AGENDA,
+    DAILY_AGENDA,
+    MONTHLY_OVERVIEW,
+    TAGS,
+    UNITS,
+    WEEKLY_SUMMARY,
+)
+from procday.service.vocabulary import (
+    EVENT_MATCHES,
+    RECORD_ORDERS,
+    TASK_LIST_BY,
+    TASK_ORDERS,
 )
 
 

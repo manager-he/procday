@@ -4,8 +4,22 @@ from typing import Annotated, Optional
 
 from pydantic import Field
 
-from procday.service.operations.base import Fields, KindName, Operation, WindowEnd, WindowStart, day
-from procday.service.topics import AGENDA, DAILY_AGENDA, MONTHLY_OVERVIEW, TAGS, UNITS, WEEKLY_SUMMARY
+from procday.service.operations.base import (
+    Fields,
+    KindName,
+    Operation,
+    WindowEnd,
+    WindowStart,
+    day,
+)
+from procday.service.topics import (
+    AGENDA,
+    DAILY_AGENDA,
+    MONTHLY_OVERVIEW,
+    TAGS,
+    UNITS,
+    WEEKLY_SUMMARY,
+)
 from procday.service.vocabulary import Action
 
 

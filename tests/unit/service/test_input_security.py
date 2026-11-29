@@ -12,7 +12,6 @@ from procday.domain.kinds import EVENT, RECORD, REMINDER, TASK
 from procday.domain.recurrence import RecurrenceRule
 from procday.domain.user import User
 from procday.service.topics import AGENDA, TAGS
-from tests.known_issues import known_issue
 
 REQUIRED = {TASK: {"title": "t"}, EVENT: {"title": "e"}, REMINDER: {"title": "r"},
             RECORD: {"title": "r", "value": Decimal("1"), "unit": "USD"}}
@@ -113,13 +112,12 @@ def test_hostile_text_is_stored_verbatim_and_never_interpreted(service, payload)
 
 @pytest.mark.parametrize("kind, field", [(TASK, "title"), (TASK, "description"), (EVENT, "location"),
                                          (EVENT, "link"), (RECORD, "unit")])
-@known_issue("No length limits on text fields")
 def test_text_fields_have_a_length_limit(service, kind, field):
     with pytest.raises(InvalidInputError):
-        service.create(kind, **{**REQUIRED[kind], field: "x" * 100_000})
+        long_text = ("https://" if field == "link" else "") + "x" * 100_000
+        service.create(kind, **{**REQUIRED[kind], field: long_text})
 
 
-@known_issue("No length limits on text fields")
 def test_an_item_has_a_limited_number_of_tags(service):
     with pytest.raises(InvalidInputError):
         service.create(TASK, title="t", tags=[f"tag{n}" for n in range(10_000)])
@@ -130,7 +128,6 @@ def test_web_and_mail_links_are_accepted(service, link):
     assert service.create(EVENT, title="e", link=link).link == link
 
 
-@known_issue("Event links accept any URL scheme")
 @pytest.mark.parametrize("link", ["javascript:alert(document.cookie)", "JaVaScRiPt:alert(1)",
                                   "data:text/html,<script>alert(1)</script>", "vbscript:msgbox(1)"])
 def test_script_links_are_rejected(service, link):

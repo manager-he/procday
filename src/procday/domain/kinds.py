@@ -16,7 +16,7 @@ class Topic[T]:
         return f"{type(self).__name__}({self.label})"
 
 
-@dataclass(frozen=True, eq=False)
+@dataclass(frozen=True, eq=False, repr=False)
 class ItemKind[T](Topic[T]):
     """One kind of stored item; `name` is also the stored item type."""
 

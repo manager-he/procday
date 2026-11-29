@@ -137,7 +137,6 @@ def test_a_server_error_does_not_leak_a_traceback(raw_client):
     assert "Traceback" not in response.text and "File \"" not in response.text
 
 
-@known_issue("Out-of-range integers crash calls")
 @pytest.mark.parametrize("request_args", [
     ("get", "/api/tasks/99999999999999999999", None),
     ("patch", "/api/tasks/99999999999999999999", {"title": "x"}),
@@ -150,13 +149,11 @@ def test_numbers_too_large_to_store_are_a_client_error(raw_client, request_args)
     assert response.status_code in (404, 422)
 
 
-@known_issue("Dates near the calendar limits crash calls")
 def test_the_weekly_summary_of_the_last_week_is_not_a_server_error(raw_client):
     response = raw_client.get("/api/reports/weekly-summary", params={"reference_date": "9999-12-31"})
     assert response.status_code < 500
 
 
-@known_issue("Record values outside the stored precision are changed silently")
 def test_a_huge_record_value_cannot_break_later_reads(raw_client):
     raw_client.post("/api/records", json={"title": "r", "value": "1e400", "unit": "u", "record_date": "2026-01-01"})
     assert raw_client.get("/api/records", params={"start": "2026-01-01", "end": "2026-01-31"}).status_code == 200
@@ -170,12 +167,10 @@ def test_deeply_nested_json_is_a_client_error(raw_client):
     assert response.status_code == 422
 
 
-@known_issue("No length limits on text fields")
 def test_a_huge_title_is_a_client_error(raw_client):
     assert raw_client.post("/api/tasks", json={"title": "x" * 1_000_000}).status_code == 422
 
 
-@known_issue("Event links accept any URL scheme")
 @pytest.mark.parametrize("link", ["javascript:alert(document.cookie)", "data:text/html,<script>alert(1)</script>"])
 def test_script_links_are_rejected(raw_client, link):
     assert raw_client.post("/api/events", json={"title": "e", "link": link}).status_code == 422

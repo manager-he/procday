@@ -1,7 +1,8 @@
 from procday.domain.kinds import RECORD
 from procday.presentation.console.context import ConsoleContext
 from procday.presentation.console.prompts import CancelFlow
-from procday.presentation.console.views import records as render_records, tag_list
+from procday.presentation.console.views import records as render_records
+from procday.presentation.console.views import tag_list
 from procday.service.topics import TAGS
 
 

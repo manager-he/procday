@@ -68,7 +68,7 @@ Sensitive changes are confirmed in the client's own prompt. MCP 2026-07-28 clien
 
 1. The console calls `Assistant.ask(message)`. The assistant sends the system prompt (with today's date), the conversation, and every tool's JSON Schema to `ChatModel.complete`.
 2. For each tool call the model returns, `ToolCatalog.call(name, arguments)` parses the JSON with the operation's `Fields` model and makes one service call. The result goes back to the model as JSON, with day counts and overdue flags on every item.
-3. This repeats, for at most 8 rounds, until the model answers in text.
+3. This repeats, for at most 8 rounds, until the model answers in text. One reply runs at most 16 tool calls; any more come back to the model as errors, so a misled model cannot make unlimited changes in one turn.
 4. If a call needs confirmation, the turn stops with `reply.pending`. The console asks you, then calls `resolve(conversation_id, token, approve)`. The token never appears in a model message.
 
 ## Adding an operation

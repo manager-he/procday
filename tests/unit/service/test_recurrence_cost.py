@@ -10,7 +10,6 @@ import pytest
 from procday.domain.kinds import TASK
 from procday.domain.recurrence import RecurrenceRule
 from procday.service.handlers import series
-from tests.known_issues import known_issue
 
 WINDOW = 10
 
@@ -49,7 +48,6 @@ def test_a_series_that_ended_costs_nothing(service, steps):
     assert steps["n"] == 0
 
 
-@known_issue("Listing far from a series anchor is slow")
 @pytest.mark.parametrize("frequency", ["daily", "weekly"])
 def test_a_window_far_from_the_anchor_costs_about_the_window(service, steps, frequency):
     service.create(TASK, title="ancient", target_date=date(1, 1, 1), recurrence=RecurrenceRule(frequency))

@@ -11,7 +11,6 @@ from procday.domain.recurrence import RecurrenceRule
 from procday.persistence.factory import PersistenceFactory
 from procday.service.handlers import series
 from procday.service.service import Service
-from tests.known_issues import known_issue
 
 START, END = date(2026, 3, 2), date(2026, 3, 6)
 
@@ -27,14 +26,18 @@ def file_service(tmp_path):
 
 
 def run_together(monkeypatch, calls):
-    """Run the calls on threads that all reach the insert step of materialization before any of them
-    writes, the interleaving a busy server produces by chance."""
-    barrier = threading.Barrier(len(calls), timeout=5)
+    """Run the calls on threads that try to all reach the insert step of materialization before any of
+    them writes, the interleaving a busy server produces by chance. A service that runs one call at a
+    time never lets them meet; the wait then times out and each call goes on alone."""
+    barrier = threading.Barrier(len(calls), timeout=0.5)
     plan = series.occurrences_to_create
 
     def plan_then_wait(*args, **kwargs):
         missing = plan(*args, **kwargs)
-        barrier.wait()
+        try:
+            barrier.wait()
+        except threading.BrokenBarrierError:
+            pass
         return missing
 
     monkeypatch.setattr(series, "occurrences_to_create", plan_then_wait)
@@ -56,7 +59,6 @@ def run_together(monkeypatch, calls):
 
 
 @pytest.mark.parametrize("kind, date_field", [(TASK, "target_date"), (EVENT, "begin_date")])
-@known_issue("Concurrent lists duplicate recurring occurrences")
 def test_concurrent_lists_store_each_occurrence_once(file_service, monkeypatch, kind, date_field):
     file_service.create(kind, title="daily", **{date_field: START}, recurrence=RecurrenceRule("daily"))
     run_together(monkeypatch, [lambda: file_service.list(kind, start=START, end=END)] * 2)

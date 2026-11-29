@@ -27,7 +27,6 @@ from procday.domain.kinds import (
 )
 from procday.domain.summary import DayAgenda, WeeklySummary
 from procday.service.topics import ALL_REPORTS
-from tests.known_issues import known_issue
 
 
 @pytest.mark.parametrize("item, kind", [
@@ -58,7 +57,6 @@ def test_kinds_are_compared_by_identity_not_by_name():
     assert "task" in repr(TASK)
 
 
-@known_issue("Topics are handled as plain dataclasses")
 def test_topics_print_as_their_label():
     assert repr(TASK) == "ItemKind(task)"
 
