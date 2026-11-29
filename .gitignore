@@ -33,8 +33,8 @@ ENV/
 # log file
 .log/
 
-# github file
-.github
+# Local AI-assistant instructions (the CI workflows in .github/workflows are tracked)
+.github/*.instructions.md
 # web frontend
 src/procday/presentation/web/frontends/*/node_modules/
 src/procday/presentation/web/frontends/*/dist/

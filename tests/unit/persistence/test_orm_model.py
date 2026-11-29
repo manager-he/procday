@@ -3,7 +3,7 @@ from decimal import Decimal
 
 import pytest
 from sqlalchemy import MetaData, create_engine, func, inspect, select
-from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from procday.database.dbmodel import (
@@ -18,11 +18,14 @@ from procday.database.dbmodel import (
     User,
 )
 
-MYSQL_URL = "mysql+pymysql://root:procnow@localhost:3306/test_db"
+from tests.conftest import MYSQL_URL
+
 
 @pytest.fixture
 def engine():
-    try:
+    """MySQL when PROCDAY_TEST_MYSQL_URL names a disposable test database (its tables are dropped first),
+    otherwise in-memory SQLite."""
+    if MYSQL_URL:
         engine = create_engine(MYSQL_URL)
         with engine.connect() as connection:
             connection.exec_driver_sql("SET FOREIGN_KEY_CHECKS=0")
@@ -30,10 +33,7 @@ def engine():
             metadata.reflect(bind=connection)
             metadata.drop_all(connection)
             connection.exec_driver_sql("SET FOREIGN_KEY_CHECKS=1")
-            print("MySQL is running. Using MySQL test_db for tests. Clean before use")
-            
-    except OperationalError:
-        print("MySQL connection failed. Falling back to SQLite.")
+    else:
         engine = create_engine("sqlite://")
 
     Base.metadata.create_all(engine)

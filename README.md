@@ -92,3 +92,7 @@ uv run python scripts/export_openapi.py     # after any API change (a test fails
 ```
 
 Design and internals: [docs/architecture.md](docs/architecture.md), [docs/interface.md](docs/interface.md), [docs/webapp.md](docs/webapp.md), [docs/agent.md](docs/agent.md), and [docs/testing.md](docs/testing.md). Requirements are in [docs/userStory.md](docs/userStory.md), and known problems in [issues.md](issues.md).
+
+## License
+
+[MIT](LICENSE)
