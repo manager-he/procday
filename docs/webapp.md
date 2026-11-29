@@ -100,7 +100,7 @@ scripts/export_openapi.py     # writes web/openapi.json
 | 428 | `ConfirmationRequired`: the call was held until the user says yes (see Confirmation) | the question, plus `confirmation: {token, question}` |
 | 503 | `ModelUnavailableError`: the assistant's model failed; nothing changed | message string |
 | 400 | any other `ProcdayError` | message string |
-| 422 | A request body nested too deeply to decode | message string |
+| 422 | A request body nested too deeply to decode (400 on Python 3.12, whose JSON decoder fails earlier) | message string |
 | 400 | A `Host` header other than `localhost` or `127.0.0.1` | plain text |
 
 ## Endpoints

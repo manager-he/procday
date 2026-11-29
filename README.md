@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://github.com/manager-he/procday/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/manager-he/procday/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
-  <img alt="Python 3.14" src="https://img.shields.io/badge/python-3.14-blue">
+  <img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-blue">
   <img alt="MCP server" src="https://img.shields.io/badge/MCP-server-8A2BE2">
 </p>
 
@@ -41,7 +41,7 @@ Every front end uses the same service, so the rules (what is overdue, how lists 
 
 ## Requirements
 
-* Python 3.14 or newer and [`uv`](https://docs.astral.sh/uv/)
+* Python 3.12 or newer and [`uv`](https://docs.astral.sh/uv/)
 * Node.js 22.12 or newer, only to build the default web UI
 
 ## Quick start

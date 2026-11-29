@@ -14,13 +14,17 @@ concurrency:
 
 jobs:
   tests:
-    name: Python tests
+    name: Python ${{ matrix.python }} tests
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.13", "3.14"]   # the oldest supported (requires-python) through the newest
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
         with:
-          python-version: "3.14"
+          python-version: ${{ matrix.python }}
           enable-cache: true
       - name: Install dependencies from the lockfile
         run: uv sync --locked

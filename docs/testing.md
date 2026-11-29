@@ -106,7 +106,7 @@ Each threat below is tested in the layer that must stop it, and again through a 
 | Cross-site requests | Simple POSTs (text/plain, form, multipart, no type), CORS reads and preflights | web | Safe: no write without a JSON content type; no CORS grant |
 | DNS rebinding | Requests with a foreign `Host` | web | Safe: only `localhost` and `127.0.0.1` are served |
 | Path traversal | Encoded and double-encoded `..` paths out of the frontend folder; `--frontend` names | web | Safe |
-| Denial of service | Huge numbers, extreme dates, huge text, many tags, deep JSON, old series, concurrent lists | all | Safe: limits on numbers, dates, text, and tags; calls run one at a time; deep JSON is a 422 |
+| Denial of service | Huge numbers, extreme dates, huge text, many tags, deep JSON, old series, concurrent lists | all | Safe: limits on numbers, dates, text, and tags; calls run one at a time; deep JSON is a client error (422; 400 on Python 3.12) |
 | Stored XSS | `javascript:` and `data:` links | service, web | Safe: only `http`, `https`, and `mailto` links |
 | Terminal injection | ANSI escapes in stored text shown by the console | console | Safe: control characters are replaced on output |
 | Secrets and privacy in logs | DB password, item content, tokens, forged lines | persistence, service | Safe: password hidden, caller text logged with `repr` |

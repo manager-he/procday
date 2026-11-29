@@ -158,10 +158,13 @@ def test_a_huge_record_value_cannot_break_later_reads(raw_client):
     assert raw_client.get("/api/reports/monthly-overview", params={"year": 2026, "month": 1}).status_code == 200
 
 
-def test_deeply_nested_json_is_a_client_error(raw_client):
+def test_deeply_nested_json_is_a_client_error(raw_client, service):
+    """Python 3.12's JSON decoder fails differently from 3.13+ (FastAPI answers 400 instead of 422);
+    either way it is a client error, not a 500, and nothing is stored."""
     body = '{"title": "x", "tags": ' + "[" * 10_000 + "]" * 10_000 + "}"
     response = raw_client.post("/api/tasks", content=body, headers={"Content-Type": "application/json"})
-    assert response.status_code == 422
+    assert response.status_code in (400, 422)
+    assert stored_tasks(service) == []
 
 
 def test_a_huge_title_is_a_client_error(raw_client):
