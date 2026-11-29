@@ -2,8 +2,8 @@ from datetime import date, timedelta
 
 import pytest
 
-from procday.domain.recurrence import RecurrenceRule
 from procday.domain.kinds import EVENT
+from procday.domain.recurrence import RecurrenceRule
 
 USER_ID = 1
 TODAY = date.today()

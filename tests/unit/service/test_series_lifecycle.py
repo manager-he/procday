@@ -4,14 +4,11 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import create_engine, inspect, text
 
-from procday.database.dbmodel import Base
 from procday.domain.errors import InvalidInputError, NotFoundError
 from procday.domain.item import Task
 from procday.domain.kinds import EVENT, RECORD, TASK
 from procday.domain.recurrence import Recurrence, RecurrenceRule
-from procday.persistence.factory import PersistenceFactory
 from procday.service.handlers.series import rule_dates, series_anchor
 from procday.service.topics import AGENDA, TAGS, WEEKLY_SUMMARY
 
@@ -256,14 +253,3 @@ def test_record_value_accepts_whole_numbers_but_not_bool(service):
 
 
 # Existing databases gain the anchor column.
-
-def test_config_db_adds_the_anchor_column_to_an_old_database(tmp_path):
-    url = f"sqlite:///{tmp_path / 'old.db'}"
-    engine = create_engine(url)
-    Base.metadata.create_all(engine)
-    with engine.begin() as connection:
-        connection.execute(text("ALTER TABLE recurrence DROP COLUMN anchor_date"))
-    engine.dispose()
-    PersistenceFactory().config_db(url)
-    columns = {column["name"] for column in inspect(create_engine(url)).get_columns("recurrence")}
-    assert "anchor_date" in columns

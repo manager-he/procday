@@ -2,6 +2,7 @@ from typing import Dict, Optional
 
 from procday.domain.errors import ConflictError
 from procday.domain.user import User
+
 from .interface import UserRepository
 
 

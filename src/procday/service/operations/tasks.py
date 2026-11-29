@@ -7,7 +7,16 @@ from pydantic import Field
 from procday.domain.item import DEFAULT_PRIORITY, TASK_STATUSES
 from procday.domain.kinds import TASK
 from procday.service.operations.base import (
-    Fields, Notes, Recurrence, Tags, Title, choice, clock, day, flag, item_operations,
+    Fields,
+    Notes,
+    Recurrence,
+    Tags,
+    Title,
+    choice,
+    clock,
+    day,
+    flag,
+    item_operations,
 )
 from procday.service.vocabulary import MAX_WINDOW_DAYS, TASK_LIST_BY, TASK_ORDERS
 

@@ -4,7 +4,17 @@ from typing import Optional
 
 from procday.domain.item import REMINDER_STATUSES
 from procday.domain.kinds import REMINDER
-from procday.service.operations.base import Fields, Notes, Tags, Title, choice, clock, day, flag, item_operations
+from procday.service.operations.base import (
+    Fields,
+    Notes,
+    Tags,
+    Title,
+    choice,
+    clock,
+    day,
+    flag,
+    item_operations,
+)
 
 
 class _ReminderDetails(Fields):

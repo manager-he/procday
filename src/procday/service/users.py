@@ -3,9 +3,10 @@
 from typing import Optional
 
 from procday.domain.errors import ConflictError
-from procday.domain.user import User
+from procday.domain.user import USER_NAME_MAX_LENGTH, User
 from procday.logging.logging import get_logger
 from procday.service.context import ServiceContext
+from procday.service.requests import required_text
 
 logger = get_logger(__name__)
 
@@ -24,6 +25,7 @@ class UserService:
 
     def set_up(self, name: str, email: Optional[str] = None, address: Optional[str] = None) -> User:
         """Create the app's user; the storage assigns the id. Raises ConflictError if one exists."""
+        name = required_text("name", name, USER_NAME_MAX_LENGTH)
         with self._ctx.unit_of_work() as uow:
             if uow.users.first() is not None:
                 raise ConflictError("the user is already set up")

@@ -3,7 +3,7 @@ from decimal import Decimal
 import pytest
 
 from procday.domain.errors import NotFoundError
-from procday.domain.kinds import TASK, EVENT, REMINDER, RECORD
+from procday.domain.kinds import EVENT, RECORD, REMINDER, TASK
 
 
 def test_getters_return_only_the_requested_item_type(service):

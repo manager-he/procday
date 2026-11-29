@@ -22,8 +22,11 @@ CONFIRMATION_LIFETIME = timedelta(minutes=5)
 
 
 @dataclass(frozen=True)
-class _Held:
+class Held:
+    """A request waiting for the user, and the question they were asked about it."""
+
     request: Request
+    question: str
     expires_at: datetime
 
 
@@ -33,7 +36,7 @@ class Confirmations:
     def __init__(self, clock: Clock, enabled: bool) -> None:
         self._clock = clock
         self._enabled = enabled
-        self._held: dict[str, _Held] = {}
+        self._held: dict[str, Held] = {}
 
     def check(self, handler: Handler, request: Request, uow: UnitOfWork) -> None:
         """Hold the request and raise ConfirmationRequired when its handler finds it sensitive."""
@@ -44,11 +47,11 @@ class Confirmations:
             return
         self._drop_expired()
         token = secrets.token_urlsafe(16)
-        self._held[token] = _Held(request, self._clock.now() + CONFIRMATION_LIFETIME)
+        self._held[token] = Held(request, question, self._clock.now() + CONFIRMATION_LIFETIME)
         logger.info(f"Confirmations: holding {request.action.value} {request.topic.label} {request.item_id}")
         raise ConfirmationRequired(token, question)
 
-    def take(self, token: str) -> Request:
+    def take(self, token: str) -> Held:
         """The held request, removed so its token works once; NotFoundError when unknown or expired."""
         self._drop_expired()
         held = self._held.pop(token, None)
@@ -57,7 +60,7 @@ class Confirmations:
             raise NotFoundError("confirmation not found or expired")
         logger.info(f"Confirmations: confirmed {held.request.action.value} {held.request.topic.label} "
                     f"{held.request.item_id}")
-        return held.request
+        return held
 
     def _drop_expired(self) -> None:
         now = self._clock.now()

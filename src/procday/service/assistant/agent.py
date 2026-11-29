@@ -10,7 +10,13 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Optional
 
-from procday.domain.assistant import AgentAction, AgentReply, PendingConfirmation, ToolCall, ToolResult
+from procday.domain.assistant import (
+    AgentAction,
+    AgentReply,
+    PendingConfirmation,
+    ToolCall,
+    ToolResult,
+)
 from procday.domain.errors import InvalidInputError, NotFoundError
 from procday.llm.interface import ChatMessage, ChatModel
 from procday.logging.logging import get_logger
@@ -21,6 +27,8 @@ from procday.service.clock import Clock
 logger = get_logger(__name__)
 
 MAX_TOOL_ROUNDS = 8
+# Tool calls run per model reply; the rest are answered with TOO_MANY, so one reply cannot make unlimited changes.
+MAX_CALLS_PER_REPLY = 16
 # Messages kept per conversation; older ones are dropped from a user message on, so no tool result is
 # ever separated from the call it answers.
 MAX_HISTORY = 40
@@ -30,6 +38,7 @@ DECLINED = "The user declined; nothing changed."
 # Shown when the user says no. Fixed text, not the model's: a model can misreport a declined change as done.
 DECLINED_REPLY = "OK, nothing changed."
 SKIPPED = "Not run: an earlier call is waiting for the user's confirmation. Call it again afterwards if needed."
+TOO_MANY = f"Not run: at most {MAX_CALLS_PER_REPLY} tool calls run per reply. Make the rest in a later reply."
 STEP_LIMIT = "I stopped after too many steps. Please try a smaller request."
 
 SYSTEM_PROMPT = """You are the planning assistant in ProcDay, a personal planner with one user.
@@ -105,6 +114,9 @@ class Assistant(AssistantInterface):
             if not reply.tool_calls:
                 return self._reply(conversation, reply.content, actions)
             for index, call in enumerate(reply.tool_calls):
+                if index >= MAX_CALLS_PER_REPLY:
+                    conversation.messages.append(_tool_message(call, ToolResult(ok=False, error=TOO_MANY)))
+                    continue
                 result = self._catalog.call(call.name, call.arguments)
                 actions.append(AgentAction(call, result))
                 if result.confirmation is not None:
@@ -144,7 +156,7 @@ class Assistant(AssistantInterface):
         self._drop_expired()
         conversation = self._conversations.get(conversation_id)
         if conversation is None:
-            logger.warning(f"Assistant: conversation {conversation_id} unknown or expired")
+            logger.warning(f"Assistant: conversation {conversation_id!r} unknown or expired")
             raise NotFoundError("conversation not found or expired")
         conversation.last_active = self._clock.now()
         return conversation

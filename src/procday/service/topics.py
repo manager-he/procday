@@ -8,7 +8,7 @@ from procday.domain.kinds import Topic
 from procday.domain.summary import DayAgenda, RecorderOverview, WeeklySummary
 
 
-@dataclass(frozen=True, eq=False)
+@dataclass(frozen=True, eq=False, repr=False)
 class ReportKind[T](Topic[T]):
     """A read-only view across items; T is what `report` returns for it."""
 

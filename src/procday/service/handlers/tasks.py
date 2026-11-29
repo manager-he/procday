@@ -9,7 +9,11 @@ from procday.domain.item import UNFINISHED_STATUSES, Task
 from procday.domain.kinds import TASK
 from procday.persistence.interface import ItemQuery, UnitOfWork
 from procday.service.clock import Clock
-from procday.service.handlers.base import ItemHandler, check_not_before, check_time_has_date
+from procday.service.handlers.base import (
+    ItemHandler,
+    check_not_before,
+    check_time_has_date,
+)
 from procday.service.handlers.series import Series
 from procday.service.requests import Request
 
@@ -110,7 +114,7 @@ class TaskHandler(ItemHandler[Task]):
         if filters.get("include_undated", False):
             tasks += uow.items.find(ItemQuery(TASK, request.user_id, on=on, dated=False, statuses=statuses))
         past = tuple(s for s in UNFINISHED_STATUSES if statuses is None or s in statuses)
-        if filters.get("include_past_unfinished", False) and past:
+        if filters.get("include_past_unfinished", False) and past and start > date.min:
             before = ItemQuery(TASK, request.user_id, start=date.min, end=start - timedelta(days=1), on=on, statuses=past)
             tasks += uow.items.find(before)
         if filters.get("order") == "completion":

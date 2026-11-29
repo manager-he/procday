@@ -1,10 +1,10 @@
 
 """The item kinds a user keeps, and the vocabulary (statuses, defaults) that goes with them."""
 
-from decimal import Decimal
 from dataclasses import dataclass, field
 from datetime import date, datetime, time
-from typing import Optional, List
+from decimal import Decimal
+from typing import List, Optional
 
 TASK_STATUSES = ("todo", "completed")
 EVENT_STATUSES = ("todo", "in progress", "completed", "missed")
@@ -17,6 +17,19 @@ UNFINISHED_STATUSES = ("todo", "in progress")
 CANCELLED = "cancelled"
 DEFAULT_PRIORITY = 4  # Lower number means higher priority.
 RECORD_CLASS_DEFAULT = "daily record"
+# A record value has at most this many digits, this many of them after the decimal point.
+RECORD_VALUE_DIGITS = 12
+RECORD_VALUE_PLACES = 2
+# Text limits, shared by the request builder and the database columns.
+TITLE_MAX_LENGTH = 255
+DESCRIPTION_MAX_LENGTH = 10_000
+LOCATION_MAX_LENGTH = 255
+LINK_MAX_LENGTH = 500
+UNIT_MAX_LENGTH = 20
+TAG_MAX_LENGTH = 30  # Also the limit for a record class, which is normalized like a tag.
+MAX_TAGS = 20  # Per item.
+# Schemes an event link may use; anything else (javascript:, data:) could run in a browser.
+LINK_SCHEMES = ("http", "https", "mailto")
 
 @dataclass
 class Event:

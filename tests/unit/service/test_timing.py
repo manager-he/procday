@@ -7,24 +7,19 @@ from procday.domain.item import Event, Recorder, Reminder, Task
 from procday.domain.kinds import EVENT, RECORD, REMINDER, TASK
 from procday.domain.summary import DayAgenda
 from procday.persistence.factory import PersistenceFactory
-from procday.service.clock import Clock
 from procday.service.service import Service
 from procday.service.timing import Timed, TimedService
 from procday.service.topics import AGENDA, DAILY_AGENDA, WEEKLY_SUMMARY
+from tests.fakes import FixedClock
 
 TODAY = date(2026, 11, 26)
-
-
-class FixedClock(Clock):
-    def now(self) -> datetime:
-        return datetime(2026, 11, 26, 9, 0)
 
 
 @pytest.fixture
 def timed_service():
     factory = PersistenceFactory()
     factory.config_db("sqlite://")
-    service = Service(factory, clock=FixedClock())
+    service = Service(factory, clock=FixedClock(datetime(2026, 11, 26, 9, 0)))
     service.set_up_user("Tester")
     return TimedService(service)
 

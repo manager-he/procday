@@ -1,6 +1,167 @@
 {
   "components": {
     "schemas": {
+      "AgentReplyOut": {
+        "description": "The assistant's reply. When `pending` is set, nothing sensitive has run yet: ask the user its question\nand send the answer to /api/assistant/confirmations.",
+        "properties": {
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/AssistantActionOut"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "conversation_id": {
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "pending": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PendingConfirmationOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "conversation_id",
+          "text",
+          "actions",
+          "pending"
+        ],
+        "title": "AgentReplyOut",
+        "type": "object"
+      },
+      "AssistantActionOut": {
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool",
+          "ok"
+        ],
+        "title": "AssistantActionOut",
+        "type": "object"
+      },
+      "AssistantAnswerIn": {
+        "additionalProperties": false,
+        "properties": {
+          "approve": {
+            "title": "Approve",
+            "type": "boolean"
+          },
+          "conversation_id": {
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "conversation_id",
+          "token",
+          "approve"
+        ],
+        "title": "AssistantAnswerIn",
+        "type": "object"
+      },
+      "AssistantMessageIn": {
+        "additionalProperties": false,
+        "properties": {
+          "conversation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Leave out to start a new conversation.",
+            "title": "Conversation Id"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "title": "AssistantMessageIn",
+        "type": "object"
+      },
+      "AssistantStatusOut": {
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "available"
+        ],
+        "title": "AssistantStatusOut",
+        "type": "object"
+      },
+      "ConfirmIn": {
+        "additionalProperties": false,
+        "properties": {
+          "token": {
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "ConfirmIn",
+        "type": "object"
+      },
+      "ConfirmationRequiredOut": {
+        "properties": {
+          "confirmation": {
+            "$ref": "#/components/schemas/PendingConfirmationOut"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail",
+          "confirmation"
+        ],
+        "title": "ConfirmationRequiredOut",
+        "type": "object"
+      },
       "DayAgendaOut": {
         "properties": {
           "day": {
@@ -504,6 +665,24 @@
           "tag_totals"
         ],
         "title": "MonthlyOverviewOut",
+        "type": "object"
+      },
+      "PendingConfirmationOut": {
+        "properties": {
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "question"
+        ],
+        "title": "PendingConfirmationOut",
         "type": "object"
       },
       "RecordCreate": {
@@ -1518,6 +1697,20 @@
         "title": "TaskUpdate",
         "type": "object"
       },
+      "TodayOut": {
+        "properties": {
+          "today": {
+            "format": "date",
+            "title": "Today",
+            "type": "string"
+          }
+        },
+        "required": [
+          "today"
+        ],
+        "title": "TodayOut",
+        "type": "object"
+      },
       "UnitCount": {
         "properties": {
           "count": {
@@ -1713,6 +1906,220 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/assistant": {
+      "get": {
+        "description": "Whether the assistant is available, so a frontend can show or hide it.",
+        "operationId": "get_assistant_status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Assistant Status",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/assistant/confirmations": {
+      "post": {
+        "description": "The user's answer to a reply's `pending` question; on yes the held change runs.",
+        "operationId": "answer_assistant",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssistantAnswerIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentReplyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Answer",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/assistant/conversations/{conversation_id}": {
+      "delete": {
+        "description": "Forget a conversation and anything it was waiting on; unknown ids are ignored.",
+        "operationId": "end_conversation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "End",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/assistant/messages": {
+      "post": {
+        "description": "Send a message. 404 when the conversation expired (start a new one); 503 when the model failed.",
+        "operationId": "ask_assistant",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssistantMessageIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentReplyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ask",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/confirmations": {
+      "post": {
+        "description": "Run a call the service held (a 428 answer) after the user said yes. A token works once and expires.",
+        "operationId": "confirm",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "discriminator": {
+                        "mapping": {
+                          "event": "#/components/schemas/EventOut",
+                          "record": "#/components/schemas/RecordOut",
+                          "reminder": "#/components/schemas/ReminderOut",
+                          "task": "#/components/schemas/TaskOut"
+                        },
+                        "propertyName": "kind"
+                      },
+                      "oneOf": [
+                        {
+                          "$ref": "#/components/schemas/TaskOut"
+                        },
+                        {
+                          "$ref": "#/components/schemas/EventOut"
+                        },
+                        {
+                          "$ref": "#/components/schemas/ReminderOut"
+                        },
+                        {
+                          "$ref": "#/components/schemas/RecordOut"
+                        }
+                      ]
+                    },
+                    {
+                      "$ref": "#/components/schemas/TagRenameOut"
+                    }
+                  ],
+                  "title": "Response Confirm"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Confirm",
+        "tags": [
+          "confirmations"
+        ]
+      }
+    },
     "/api/events": {
       "get": {
         "operationId": "list_events",
@@ -1877,6 +2284,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmationRequiredOut"
+                }
+              }
+            },
+            "description": "Held until the user confirms"
           }
         },
         "summary": "Delete Item",
@@ -1967,6 +2384,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmationRequiredOut"
+                }
+              }
+            },
+            "description": "Held until the user confirms"
           }
         },
         "summary": "Update Item",
@@ -2141,6 +2568,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmationRequiredOut"
+                }
+              }
+            },
+            "description": "Held until the user confirms"
           }
         },
         "summary": "Delete Item",
@@ -2231,6 +2668,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmationRequiredOut"
+                }
+              }
+            },
+            "description": "Held until the user confirms"
           }
         },
         "summary": "Update Item",
@@ -2381,6 +2828,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmationRequiredOut"
+                }
+              }
+            },
+            "description": "Held until the user confirms"
           }
         },
         "summary": "Delete Item",
@@ -2471,6 +2928,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmationRequiredOut"
+                }
+              }
+            },
+            "description": "Held until the user confirms"
           }
         },
         "summary": "Update Item",
@@ -2811,6 +3278,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmationRequiredOut"
+                }
+              }
+            },
+            "description": "Held until the user confirms"
           }
         },
         "summary": "Rename Tag",
@@ -3072,6 +3549,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmationRequiredOut"
+                }
+              }
+            },
+            "description": "Held until the user confirms"
           }
         },
         "summary": "Delete Item",
@@ -3162,11 +3649,42 @@
               }
             },
             "description": "Validation Error"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmationRequiredOut"
+                }
+              }
+            },
+            "description": "Held until the user confirms"
           }
         },
         "summary": "Update Item",
         "tags": [
           "tasks"
+        ]
+      }
+    },
+    "/api/today": {
+      "get": {
+        "operationId": "get_today",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TodayOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Today",
+        "tags": [
+          "user"
         ]
       }
     },

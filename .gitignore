@@ -3,20 +3,21 @@ __pycache__/
 *.py[cod]
 *$py.class
 
-# Distribution / packaging
-build/
-developer/
-dist/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
-share/python-wheels/
+# Distribution / packaging (anchored to the repo root with "/", so source folders such as the
+# frontend's src/lib/ are not ignored)
+/build/
+/developer/
+/dist/
+/downloads/
+/eggs/
+/.eggs/
+/lib/
+/lib64/
+/parts/
+/sdist/
+/var/
+/wheels/
+/share/python-wheels/
 *.egg-info/
 
 # Environments (uv handles .venv internally, but good as a backup)
@@ -33,11 +34,13 @@ ENV/
 # log file
 .log/
 
-# github file
-.github
+# Local AI-assistant instructions (the CI workflows in .github/workflows are tracked)
+.github/*.instructions.md
 # web frontend
 src/procday/presentation/web/frontends/*/node_modules/
 src/procday/presentation/web/frontends/*/dist/
 
 CLAUDE.md
 .mcp.json
+# Coverage data from `uv run pytest --cov`
+.coverage

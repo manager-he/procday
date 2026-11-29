@@ -5,28 +5,29 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from procday.domain.errors import InvalidInputError, ModelUnavailableError, NotFoundError
+from procday.domain.errors import (
+    InvalidInputError,
+    ModelUnavailableError,
+    NotFoundError,
+)
 from procday.domain.kinds import TASK
 from procday.persistence.factory import PersistenceFactory
 from procday.service.assistant import agent
-from procday.service.assistant.agent import DECLINED, DECLINED_REPLY, SKIPPED, STEP_LIMIT, Assistant
+from procday.service.assistant.agent import (
+    DECLINED,
+    DECLINED_REPLY,
+    SKIPPED,
+    STEP_LIMIT,
+    Assistant,
+)
 from procday.service.assistant.catalog import ToolCatalog
-from procday.service.clock import Clock
 from procday.service.service import Service
-from tests.fakes import ScriptedModel, say, use
-
-
-class MovableClock(Clock):
-    def __init__(self) -> None:
-        self.at = datetime(2026, 3, 6, 9, 0)  # A Friday.
-
-    def now(self) -> datetime:
-        return self.at
+from tests.fakes import FixedClock, ScriptedModel, say, use
 
 
 @pytest.fixture
 def clock():
-    return MovableClock()
+    return FixedClock(datetime(2026, 3, 6, 9, 0))  # A Friday.
 
 
 @pytest.fixture

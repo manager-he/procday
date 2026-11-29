@@ -2,9 +2,12 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from procday.domain.item import Recorder, Task
-from procday.service.handlers.reports import build_recorder_overview, build_weekly_summary
-from procday.domain.kinds import TASK, RECORD
-from procday.service.topics import WEEKLY_SUMMARY, MONTHLY_OVERVIEW
+from procday.domain.kinds import RECORD, TASK
+from procday.service.handlers.reports import (
+    build_recorder_overview,
+    build_weekly_summary,
+)
+from procday.service.topics import MONTHLY_OVERVIEW, WEEKLY_SUMMARY
 
 USER_ID = 1
 TODAY = date.today()

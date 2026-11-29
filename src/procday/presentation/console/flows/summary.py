@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 
 from procday.presentation.console.context import ConsoleContext
 from procday.presentation.console.prompts import CancelFlow
@@ -16,17 +16,19 @@ def run(ctx: ConsoleContext) -> None:
         if choice == "b":
             return
         try:
+            today = ctx.service.today()
             if choice == "1":
-                default = date.today()
-                reference = ctx.prompter.day("Reference date", default, optional=False)
+                reference = ctx.prompter.day("Reference date", today, optional=False)
                 lines = weekly_summary(ctx.service.report(WEEKLY_SUMMARY, reference_date=reference))
             else:
-                today = date.today()
-                month_start = date(today.year, today.month, 1)
-                previous = month_start.fromordinal(month_start.toordinal() - 1)
-                year, month = ctx.prompter.month("Month", previous)
+                year, month = ctx.prompter.month("Month", _last_month(today))
                 lines = recorder_overview(ctx.service.report(MONTHLY_OVERVIEW, year=year, month=month))
             for line in lines:
                 ctx.terminal.write(line)
         except CancelFlow:
             ctx.terminal.write("Cancelled.")
+
+
+def _last_month(today: date) -> date:
+    """A day in the month before `today`'s: the overview usually looks back at a finished month."""
+    return today.replace(day=1) - timedelta(days=1)

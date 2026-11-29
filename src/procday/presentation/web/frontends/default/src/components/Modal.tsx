@@ -1,19 +1,28 @@
 import { X } from "lucide-react";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { IconButton } from "./ui";
+
+// Open modals, oldest first: Escape closes only the top one (a confirmation above an editor).
+const stack: object[] = [];
 
 /** A centred dialog on desktop, a bottom sheet on phones. Escape or a click outside closes it. */
 export function Modal({ title, onClose, children, footer }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
+  const close = useRef(onClose);
+  close.current = onClose;
+
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => event.key === "Escape" && onClose();
+    const me = {};
+    stack.push(me);
+    const onKey = (event: KeyboardEvent) => event.key === "Escape" && stack.at(-1) === me && close.current();
     window.addEventListener("keydown", onKey);
     const overflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
+      stack.splice(stack.indexOf(me), 1);
       window.removeEventListener("keydown", onKey);
       document.body.style.overflow = overflow;
     };
-  }, [onClose]);
+  }, []);
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6" role="dialog" aria-modal="true" aria-label={title}>

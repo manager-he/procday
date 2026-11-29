@@ -1,8 +1,31 @@
-from typing import List, Optional
-from sqlalchemy import ForeignKey, Index, String, Text, Enum, DateTime, Numeric, UniqueConstraint, func
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
-from datetime import datetime, date, time
+from datetime import date, datetime, time
 from decimal import Decimal
+from typing import List, Optional
+
+from sqlalchemy import (
+    DateTime,
+    Enum,
+    ForeignKey,
+    Index,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+from procday.domain.item import (
+    LINK_MAX_LENGTH,
+    LOCATION_MAX_LENGTH,
+    RECORD_CLASS_DEFAULT,
+    RECORD_VALUE_DIGITS,
+    RECORD_VALUE_PLACES,
+    TAG_MAX_LENGTH,
+    TITLE_MAX_LENGTH,
+    UNIT_MAX_LENGTH,
+)
+from procday.domain.user import USER_NAME_MAX_LENGTH
 
 
 class Base(DeclarativeBase):
@@ -13,7 +36,7 @@ class Base(DeclarativeBase):
 class User(Base):
     __tablename__ = "user_profile"
     id: Mapped[int] = mapped_column(primary_key=True)
-    name: Mapped[str] = mapped_column(String(30))
+    name: Mapped[str] = mapped_column(String(USER_NAME_MAX_LENGTH))
     email: Mapped[Optional[str]] = mapped_column(String(100), unique=True)
     address: Mapped[Optional[str]] = mapped_column(String(254))
 
@@ -21,7 +44,7 @@ class Tag(Base):
     __tablename__ = "tag"
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("user_profile.id", ondelete="CASCADE"))
-    name: Mapped[str] = mapped_column(String(30))
+    name: Mapped[str] = mapped_column(String(TAG_MAX_LENGTH))
     __table_args__ = (UniqueConstraint("user_id", "name"),)
 
 class ItemTag(Base):
@@ -70,7 +93,7 @@ class Item(Base):
         server_default=func.now(),
         onupdate=func.now()
     )
-    title: Mapped[str] = mapped_column(String(255))
+    title: Mapped[str] = mapped_column(String(TITLE_MAX_LENGTH))
     description: Mapped[Optional[str]] = mapped_column(Text)
     item_type: Mapped[str] = mapped_column(
         Enum("task", "event", "reminder", "recorder", name="item_type", validate_strings=True)
@@ -92,6 +115,8 @@ class Item(Base):
         Index("ix_item_user_begin", "user_id", "begin_date"),
         Index("ix_item_user_type", "user_id", "item_type"),
         Index("ix_item_recurrence", "recurrence_id"),
+        # Never reuse the id of a deleted item: a held confirmation names its item by id.
+        {"sqlite_autoincrement": True},
     )
     __mapper_args__ = {"polymorphic_on": item_type}
 
@@ -112,8 +137,8 @@ class Event(Item):
         ForeignKey("item.id", ondelete="CASCADE"),
         primary_key=True
     )
-    location: Mapped[Optional[str]] = mapped_column(String(255))
-    event_url: Mapped[Optional[str]] = mapped_column(String(500))
+    location: Mapped[Optional[str]] = mapped_column(String(LOCATION_MAX_LENGTH))
+    event_url: Mapped[Optional[str]] = mapped_column(String(LINK_MAX_LENGTH))
     __mapper_args__ = {"polymorphic_identity": "event"}
 
 
@@ -133,9 +158,9 @@ class Recorder(Item):
         ForeignKey("item.id", ondelete="CASCADE"),
         primary_key=True
     )
-    value: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
-    unit: Mapped[str] = mapped_column(String(20), nullable=False)
-    record_class: Mapped[str] = mapped_column(String(30), default="daily record", nullable=False)
+    value: Mapped[Decimal] = mapped_column(Numeric(RECORD_VALUE_DIGITS, RECORD_VALUE_PLACES), nullable=False)
+    unit: Mapped[str] = mapped_column(String(UNIT_MAX_LENGTH), nullable=False)
+    record_class: Mapped[str] = mapped_column(String(TAG_MAX_LENGTH), default=RECORD_CLASS_DEFAULT, nullable=False)
     __mapper_args__ = {"polymorphic_identity": "recorder"}
 
 

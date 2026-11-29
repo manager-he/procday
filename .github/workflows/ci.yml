@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Python tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.14"
+          enable-cache: true
+      - name: Install dependencies from the lockfile
+        run: uv sync --locked
+      - name: Run tests
+        run: uv run pytest
+      - name: Build the package
+        run: uv build
+
+  frontend:
+    name: Default web UI build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/procday/presentation/web/frontends/default
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: src/procday/presentation/web/frontends/default/.nvmrc
+          cache: npm
+          cache-dependency-path: src/procday/presentation/web/frontends/default/package-lock.json
+      - name: Install dependencies from the lockfile
+        run: npm ci
+      - name: Type-check and build (types are generated from web/openapi.json)
+        run: npm run build

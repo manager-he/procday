@@ -3,8 +3,8 @@ from datetime import date, datetime, time, timedelta
 import pytest
 
 from procday.domain.item import Task
-from procday.service.handlers.tasks import order_tasks, with_completion
 from procday.domain.kinds import TASK
+from procday.service.handlers.tasks import order_tasks, with_completion
 
 USER_ID = 1
 TODAY = date.today()

@@ -3,6 +3,8 @@ import { StrictMode, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { messageOf } from "./api/client";
 import { App } from "./App";
+import { ConfirmProvider } from "./components/Confirm";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { ToastProvider, useToast } from "./components/Toast";
 import { EditorHost } from "./editors/EditorHost";
 import "./index.css";
@@ -26,12 +28,16 @@ function DataProvider({ children }: { children: ReactNode }) {
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <ToastProvider>
-      <DataProvider>
-        <EditorHost>
-          <App />
-        </EditorHost>
-      </DataProvider>
-    </ToastProvider>
+    <ErrorBoundary>
+      <ToastProvider>
+        <ConfirmProvider>
+          <DataProvider>
+            <EditorHost>
+              <App />
+            </EditorHost>
+          </DataProvider>
+        </ConfirmProvider>
+      </ToastProvider>
+    </ErrorBoundary>
   </StrictMode>,
 );

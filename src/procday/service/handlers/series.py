@@ -37,9 +37,20 @@ def _nth_date(rule: RecurrenceRule, anchor: date, n: int) -> date:
     return _add_months(anchor, 12 * step)
 
 
-def rule_dates(rule: RecurrenceRule, anchor: date) -> Iterator[date]:
+def _first_step(rule: RecurrenceRule, anchor: date, start: date) -> int:
+    """A step whose date is close to `start` and not after the first date on or after it, so counting can
+    begin there instead of at the anchor."""
+    if start <= anchor:
+        return 0
+    if rule.frequency in ("daily", "weekly"):
+        return (start - anchor).days // (rule.interval * (7 if rule.frequency == "weekly" else 1))
+    months = (start.year - anchor.year) * 12 + start.month - anchor.month
+    return months // (rule.interval * (12 if rule.frequency == "yearly" else 1))
+
+
+def rule_dates(rule: RecurrenceRule, anchor: date, start: Optional[date] = None) -> Iterator[date]:
     """The rule's dates from the anchor, in order."""
-    n = 0
+    n = _first_step(rule, anchor, start) if start is not None else 0
     while rule.max_occurrences is None or n < rule.max_occurrences:
         try:
             current = _nth_date(rule, anchor, n)
@@ -54,7 +65,7 @@ def rule_dates(rule: RecurrenceRule, anchor: date) -> Iterator[date]:
 def dates_between(rule: RecurrenceRule, anchor: date, start: date, end: date) -> List[date]:
     """The rule's dates within start and end, inclusive."""
     found = []
-    for current in rule_dates(rule, anchor):
+    for current in rule_dates(rule, anchor, start):
         if current > end:
             break
         if current >= start:
@@ -64,7 +75,7 @@ def dates_between(rule: RecurrenceRule, anchor: date, start: date, end: date) ->
 
 def next_date_after(rule: RecurrenceRule, anchor: date, after: date) -> Optional[date]:
     """The rule's first date strictly after `after`, or None when the rule has ended."""
-    for current in rule_dates(rule, anchor):
+    for current in rule_dates(rule, anchor, after):
         if current > after:
             return current
     return None
@@ -121,7 +132,13 @@ def occurrences_to_create(series: List[Item], recurrence: Recurrence, start: dat
         return []
     existing = {anchor_of(item) for item in series if anchor_of(item) is not None}
     days = dates_between(recurrence.rule, anchor, start, end)
-    return [copy_on(template, day) for day in days if day not in existing]
+    return [copy_on(template, day) for day in days if day not in existing and _end_fits(template, day)]
+
+
+def _end_fits(template: Item, day: date) -> bool:
+    """Whether a copy on `day` keeps its deadline or end date within the calendar."""
+    end = template.ddl_date if isinstance(template, Task) else template.end_date
+    return end is None or (end - anchor_of(template)).days <= (date.max - day).days
 
 
 class Series:
@@ -147,6 +164,8 @@ class Series:
         """Save an edited item. A series occurrence moved to another date becomes a new item in the
         series, and the original is cancelled so its date stays taken and is not recreated.
         The returned item then has a new id."""
+        if before.recurrence_id is not None and anchor_of(after) is None:
+            raise InvalidInputError(f"a recurring {kind_of(before).label} must keep its date")
         if before.recurrence_id is None or anchor_of(before) == anchor_of(after):
             return uow.items.update(after)
         self.cancel(uow, before)

@@ -72,12 +72,22 @@ Dialogs centred on desktop and full-width sheets on mobile; Escape or clicking o
 * **Recurrence**: "Does not repeat" or daily / weekly / monthly / yearly, every N, and ends never / on a date / after N times. It needs a date, so the form asks for one when recurrence is set.
 * **Tags input**: chips; Enter or comma adds a tag, Backspace removes the last one; suggests existing tags.
 * Editing a recurring item shows a short note that title, description, tags, and priority / location / link apply to the whole series.
-* Edit dialogs have a Delete button with an inline "Delete? Yes / No" confirmation.
+* Edit dialogs have a Delete button. The frontend never asks on its own; the server decides what needs a yes (see Confirmation).
+
+## Confirmation
+
+Deletes, edits to a whole recurring series, and renaming a tag into an existing one answer `428` with `confirmation: {token, question}`. One shared dialog ("Please confirm", the server's question, No / Yes) handles every such call: on Yes it posts the token to `POST /api/confirmations`, which returns what the original call would have, and the change then completes as usual (refresh, toast, close the editor). On No nothing happens and the editor stays open.
+
+## Assistant
+
+When `GET /api/assistant` says `available`, a round indigo chat button floats bottom-right (above the tab bar on mobile). It opens a dialog: a chat transcript (your messages right, indigo; replies left, muted), a message field with Send, and a "New conversation" button. A reply's `pending` question shows inline with Yes / No, answered through `POST /api/assistant/confirmations`. Every reply that ran tools refreshes all lists. If the conversation has expired (404), the message is sent again in a new one.
 
 ## Behaviour
 
+* "Today" is the server's (`GET /api/today`, rechecked every minute), never the browser's clock: Today page, "Today/Tomorrow" labels, default week and month all start from it.
 * The frontend presents; it does not decide. Overdue, finished, day counts, ordering, which day an event falls on, completion rates, defaults, and tag normalization all come from the server (`overdue`, `finished`, `days_to_start`, `days_to_end`, list order, daily agenda, weekly summary, contract defaults). Client-side checks (a number for value, a date for recurrence) are hints only.
 * After any change, every list on screen refreshes (completing a recurring task can create the next occurrence).
 * Errors appear as a toast: `detail` when it is a string, otherwise each entry's `msg`.
+* If the page itself fails to render, it shows "Something went wrong on this page. Your data is safe." with a Reload button, never a blank screen.
 * Loading shows soft skeleton rows, not spinners.
 * Keyboard: `n` opens the page's "New …" editor when no input is focused; Enter submits a dialog form.

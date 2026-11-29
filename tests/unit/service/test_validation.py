@@ -8,7 +8,13 @@ import pytest
 from procday.domain.errors import InvalidInputError
 from procday.domain.kinds import EVENT, RECORD, REMINDER, TASK
 from procday.domain.recurrence import RecurrenceRule
-from procday.service.requests import Action, RequestBuilder, RequestDirector, normalize_tag, normalize_tags
+from procday.service.requests import (
+    Action,
+    RequestBuilder,
+    RequestDirector,
+    normalize_tag,
+    normalize_tags,
+)
 from procday.service.topics import AGENDA, MONTHLY_OVERVIEW, TAGS, WEEKLY_SUMMARY
 
 USER_ID = 1
@@ -139,9 +145,10 @@ def test_time_fields_reject_other_types(kind, name, bad):
         step(kind, name)(bad)
 
 
-@pytest.mark.parametrize("kind, name", [(TASK, "description"), (EVENT, "location"), (EVENT, "link")])
-def test_optional_text_fields_accept_text_or_none_only(kind, name):
-    assert step(kind, name)("x")._values[name] == "x"
+@pytest.mark.parametrize("kind, name, text", [(TASK, "description", "x"), (EVENT, "location", "x"),
+                                             (EVENT, "link", "https://x.example")])
+def test_optional_text_fields_accept_text_or_none_only(kind, name, text):
+    assert step(kind, name)(text)._values[name] == text
     assert step(kind, name)(None)._values[name] is None
     for bad in (1, ["x"], b"x"):
         with pytest.raises(InvalidInputError, match=f"{name} must be text"):

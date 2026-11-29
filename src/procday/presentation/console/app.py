@@ -4,8 +4,15 @@ from procday.domain.errors import ProcdayError
 from procday.domain.user import User
 from procday.presentation.console.confirming import ConfirmingService
 from procday.presentation.console.context import ConsoleContext
-from procday.presentation.console.flows import ask, events, records, reminders, summary, tasks
-from procday.presentation.console.prompts import CancelFlow, Prompter
+from procday.presentation.console.flows import (
+    ask,
+    events,
+    records,
+    reminders,
+    summary,
+    tasks,
+)
+from procday.presentation.console.prompts import CancelFlow, Interrupted, Prompter
 from procday.presentation.console.terminal import Terminal
 from procday.service.assistant.interface import AssistantInterface
 from procday.service.interface import ServiceInterface
@@ -36,15 +43,18 @@ class ConsoleApp:
             self.terminal.write("Goodbye.")
             return
         while True:
-            self.terminal.write(f"\n{user.name}")
-            self.terminal.write("  1  Tasks     2  Events     3  Reminders")
-            ask = f"{ASK}  Ask       " if ASK in self.sections else ""
-            self.terminal.write(f"  4  Records   5  Summaries  {ask}q  Quit")
+            self._show_menu(user)
             try:
                 choice = self.prompter.choice("Select", (*self.sections, "q"))
-                if choice == "q":
-                    self.terminal.write("Goodbye.")
-                    return
+            except (Interrupted, EOFError):
+                choice = "q"
+            except CancelFlow:
+                self.terminal.write("Cancelled.")
+                continue
+            if choice == "q":
+                self.terminal.write("Goodbye.")
+                return
+            try:
                 self.sections[choice](self.context)
             except CancelFlow:
                 self.terminal.write("Cancelled.")
@@ -53,6 +63,12 @@ class ConsoleApp:
             except EOFError:
                 self.terminal.write("Goodbye.")
                 return
+
+    def _show_menu(self, user: User) -> None:
+        self.terminal.write(f"\n{user.name}")
+        self.terminal.write("  1  Tasks     2  Events     3  Reminders")
+        ask = f"{ASK}  Ask       " if ASK in self.sections else ""
+        self.terminal.write(f"  4  Records   5  Summaries  {ask}q  Quit")
 
     def _set_up_user(self) -> User:
         """First launch: ask for the user's name and create the profile."""

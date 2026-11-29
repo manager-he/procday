@@ -25,6 +25,8 @@ export type MonthlyOverview = S["MonthlyOverviewOut"];
 export type TagCount = S["TagCount"];
 export type AgendaEntry = Task | CalendarEvent;
 export type EventStatus = NonNullable<EventUpdate["status"]>;
+export type PendingConfirmation = S["PendingConfirmationOut"];
+export type AgentReply = S["AgentReplyOut"];
 
 type Query<Op extends keyof operations> = NonNullable<operations[Op]["parameters"]["query"]>;
 export type TaskQuery = Query<"list_tasks">;
@@ -34,8 +36,12 @@ export type RecordQuery = Query<"list_records">;
 export type TagKind = NonNullable<Query<"list_tags">["kind"]>;
 
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number) {
+  /** Set on a 428: the service held the call until the user answers this question. */
+  readonly confirmation?: PendingConfirmation;
+
+  constructor(message: string, readonly status: number, body?: unknown) {
     super(message);
+    if (status === 428) this.confirmation = (body as S["ConfirmationRequiredOut"]).confirmation;
   }
 }
 
@@ -62,11 +68,16 @@ async function unwrap<T>(call: Promise<{ data?: T; error?: unknown; response: Re
     throw new ApiError("Cannot reach ProcDay. Is the server running?", 0);
   }
   const { data, error, response } = result;
-  if (!response.ok) throw new ApiError(detailMessage(error, response), response.status);
+  if (!response.ok) throw new ApiError(detailMessage(error, response), response.status, error);
   return data as T;
 }
 
 const item = (id: number) => ({ params: { path: { item_id: id } } });
+
+/** The service's today ("YYYY-MM-DD"); the UI never takes "today" from the browser's clock. */
+export const today = {
+  get: async () => (await unwrap(api.GET("/api/today"))).today,
+};
 
 export const user = {
   /** The user, or null before first-launch setup. */
@@ -129,4 +140,19 @@ export const tags = {
   list: (kind?: TagKind) => unwrap(api.GET("/api/tags", { params: { query: { kind } } })),
   rename: (name: string, new_name: string) =>
     unwrap(api.PATCH("/api/tags/{name}", { params: { path: { name } }, body: { new_name } })),
+};
+
+export const confirmations = {
+  /** Run a held call after the user said yes; returns what the held call would have returned. */
+  confirm: (token: string) => unwrap(api.POST("/api/confirmations", { body: { token } })),
+};
+
+export const assistant = {
+  available: async () => (await unwrap(api.GET("/api/assistant"))).available,
+  ask: (message: string, conversation_id?: string) =>
+    unwrap(api.POST("/api/assistant/messages", { body: { message, conversation_id } })),
+  answer: (conversation_id: string, token: string, approve: boolean) =>
+    unwrap(api.POST("/api/assistant/confirmations", { body: { conversation_id, token, approve } })),
+  end: (conversation_id: string) =>
+    unwrap(api.DELETE("/api/assistant/conversations/{conversation_id}", { params: { path: { conversation_id } } })),
 };

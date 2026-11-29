@@ -12,15 +12,34 @@ from datetime import date, datetime, time
 from decimal import Decimal
 from types import MappingProxyType
 from typing import Any, Mapping, Optional
+from urllib.parse import urlsplit
 
 from procday.domain.errors import InvalidInputError
-from procday.domain.item import RECORD_CLASS_DEFAULT
+from procday.domain.item import (
+    DESCRIPTION_MAX_LENGTH,
+    LINK_MAX_LENGTH,
+    LINK_SCHEMES,
+    LOCATION_MAX_LENGTH,
+    MAX_TAGS,
+    RECORD_CLASS_DEFAULT,
+    RECORD_VALUE_DIGITS,
+    RECORD_VALUE_PLACES,
+    TAG_MAX_LENGTH,
+    TITLE_MAX_LENGTH,
+    UNIT_MAX_LENGTH,
+)
 from procday.domain.kinds import EVENT, TASK, ItemKind, Topic
 from procday.domain.recurrence import RECURRENCE_FREQUENCIES, RecurrenceRule
 from procday.service.operations import operation_for
 from procday.service.topics import AGENDA, DAILY_AGENDA
 from procday.service.vocabulary import (
-    EVENT_MATCHES, MAX_WINDOW_DAYS, ORDERS, STATUSES, TAG_MAX_LENGTH, TASK_LIST_BY, Action,
+    EVENT_MATCHES,
+    MAX_STORED_INT,
+    MAX_WINDOW_DAYS,
+    ORDERS,
+    STATUSES,
+    TASK_LIST_BY,
+    Action,
 )
 
 # Topics whose lists create recurring occurrences, so their date window is limited.
@@ -44,15 +63,24 @@ class Request[T]:
         return self.item_id
 
 
-def _text(name: str, value: Any) -> str:
+# Record values must stay below this size.
+_RECORD_VALUE_LIMIT = Decimal(10) ** (RECORD_VALUE_DIGITS - RECORD_VALUE_PLACES)
+
+
+def required_text(name: str, value: Any, max_length: Optional[int] = None) -> str:
+    """Non-blank text, trimmed, of at most `max_length` characters."""
     if not isinstance(value, str) or not value.strip():
         raise InvalidInputError(f"{name} must not be empty")
-    return value
+    if max_length is not None and len(value.strip()) > max_length:
+        raise InvalidInputError(f"{name} must be at most {max_length} characters")
+    return value.strip()
 
 
-def _optional_text(name: str, value: Any) -> Optional[str]:
+def _optional_text(name: str, value: Any, max_length: Optional[int] = None) -> Optional[str]:
     if value is not None and not isinstance(value, str):
         raise InvalidInputError(f"{name} must be text")
+    if value is not None and max_length is not None and len(value) > max_length:
+        raise InvalidInputError(f"{name} must be at most {max_length} characters")
     return value
 
 
@@ -77,6 +105,8 @@ def _whole(name: str, value: Any, minimum: int, maximum: Optional[int] = None) -
             or (maximum is not None and value > maximum)):
         bounds = f"from {minimum} to {maximum}" if maximum is not None else f"of at least {minimum}"
         raise InvalidInputError(f"{name} must be a whole number {bounds}")
+    if value > MAX_STORED_INT:
+        raise InvalidInputError(f"{name} must be at most {MAX_STORED_INT}")
     return value
 
 
@@ -111,6 +141,8 @@ def normalize_tags(tags: Optional[list[str]]) -> list[str]:
         name = normalize_tag(tag)
         if name and name not in normalized:
             normalized.append(name)
+    if len(normalized) > MAX_TAGS:
+        raise InvalidInputError(f"an item has at most {MAX_TAGS} tags")
     return normalized
 
 
@@ -132,10 +164,10 @@ class RequestBuilder[T]:
 
     # Item fields shared by several kinds.
     def set_title(self, title: str) -> "RequestBuilder[T]":
-        return self._put("title", _text("title", title).strip())
+        return self._put("title", required_text("title", title, TITLE_MAX_LENGTH))
 
     def set_description(self, description: Optional[str]) -> "RequestBuilder[T]":
-        return self._put("description", _optional_text("description", description))
+        return self._put("description", _optional_text("description", description, DESCRIPTION_MAX_LENGTH))
 
     def set_status(self, status: str) -> "RequestBuilder[T]":
         return self._put("status", _choice("status", status, STATUSES.get(self._topic.name, ())))
@@ -184,10 +216,12 @@ class RequestBuilder[T]:
 
     # Event fields.
     def set_location(self, location: Optional[str]) -> "RequestBuilder[T]":
-        return self._put("location", _optional_text("location", location))
+        return self._put("location", _optional_text("location", location, LOCATION_MAX_LENGTH))
 
     def set_link(self, link: Optional[str]) -> "RequestBuilder[T]":
-        return self._put("link", _optional_text("link", link))
+        if link is not None and urlsplit(_optional_text("link", link, LINK_MAX_LENGTH)).scheme.lower() not in LINK_SCHEMES:
+            raise InvalidInputError(f"link must start with {', '.join(f'{scheme}:' for scheme in LINK_SCHEMES)}")
+        return self._put("link", link)
 
     # Record fields.
     def set_value(self, value: Decimal) -> "RequestBuilder[T]":
@@ -195,10 +229,13 @@ class RequestBuilder[T]:
             value = Decimal(value)
         if not isinstance(value, Decimal) or not value.is_finite():
             raise InvalidInputError("value must be a finite number")
+        if abs(value) >= _RECORD_VALUE_LIMIT or value != round(value, RECORD_VALUE_PLACES):
+            raise InvalidInputError(f"value must have at most {RECORD_VALUE_DIGITS - RECORD_VALUE_PLACES} digits "
+                                    f"before the decimal point and {RECORD_VALUE_PLACES} after it")
         return self._put("value", value)
 
     def set_unit(self, unit: str) -> "RequestBuilder[T]":
-        return self._put("unit", _text("unit", unit).strip())
+        return self._put("unit", required_text("unit", unit, UNIT_MAX_LENGTH))
 
     def set_record_date(self, record_date: Optional[date]) -> "RequestBuilder[T]":
         return self._put("record_date", _date("record_date", record_date))
@@ -255,10 +292,10 @@ class RequestBuilder[T]:
 
     # Tag rename.
     def set_old(self, name: str) -> "RequestBuilder[T]":
-        return self._put("old", normalize_tag(_text("tag name", name)))
+        return self._put("old", normalize_tag(required_text("tag name", name)))
 
     def set_new(self, name: str) -> "RequestBuilder[T]":
-        return self._put("new", normalize_tag(_text("tag name", name)))
+        return self._put("new", normalize_tag(required_text("tag name", name)))
 
     def build(self) -> Request[T]:
         """Check that the request has every part its (topic, action) needs, then freeze it."""

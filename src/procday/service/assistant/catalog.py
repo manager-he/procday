@@ -116,14 +116,14 @@ def to_json(value: Any) -> Any:
     if isinstance(value, Timed):
         return {"kind": value.item_kind.label, **to_json(value.item), "days_to_start": value.days_to_start,
                 "days_to_end": value.days_to_end, "finished": value.finished, "overdue": value.overdue}
+    if isinstance(value, Topic):
+        return value.label
     if is_dataclass(value) and not isinstance(value, type):
         return {f.name: to_json(getattr(value, f.name)) for f in fields(value) if f.name not in _HIDDEN_FIELDS}
     if isinstance(value, (date, time)):
         return value.isoformat()
     if isinstance(value, Decimal):
         return str(value)
-    if isinstance(value, Topic):
-        return value.label
     if isinstance(value, Mapping):
         return {str(key): to_json(entry) for key, entry in value.items()}
     if isinstance(value, (list, tuple)):
@@ -157,12 +157,12 @@ class ToolCatalog(ToolCatalogInterface):
         try:
             data = to_json(self._run(name, arguments))
         except ConfirmationRequired as pending:
-            logger.info(f"ToolCatalog.call: {name} id={item} waits for confirmation")
+            logger.info(f"ToolCatalog.call: {name} id={item!r} waits for confirmation")
             return ToolResult(ok=False, confirmation=PendingConfirmation(pending.token, pending.message))
         except ProcdayError as error:
-            logger.warning(f"ToolCatalog.call: {name} id={item} rejected: {error}")
+            logger.warning(f"ToolCatalog.call: {name} id={item!r} rejected: {error}")
             return ToolResult(ok=False, error=str(error))
-        logger.info(f"ToolCatalog.call: {name} id={item} ok")
+        logger.info(f"ToolCatalog.call: {name} id={item!r} ok")
         return ToolResult(ok=True, data=data)
 
     def confirm(self, token: str) -> ToolResult:

@@ -8,13 +8,51 @@ from fastapi import APIRouter, Depends, Request, status
 
 from procday.domain.errors import NotFoundError
 from procday.domain.kinds import ALL_KINDS, EVENT, RECORD, REMINDER, TASK, ItemKind
-from procday.service.interface import ServiceInterface
-from procday.service.vocabulary import EVENT_MATCHES, RECORD_ORDERS, TASK_LIST_BY, TASK_ORDERS
-from procday.service.topics import AGENDA, DAILY_AGENDA, MONTHLY_OVERVIEW, TAGS, UNITS, WEEKLY_SUMMARY
 from procday.presentation.web.api.schemas import (
-    AgendaEntry, DayAgendaOut, EventCreate, EventOut, EventUpdate, In, MonthlyOverviewOut, Out, RecordCreate,
-    RecordOut, RecordUpdate, ReminderCreate, ReminderOut, ReminderUpdate, TagCount, TagRename, TagRenameOut,
-    TaskCreate, TaskOut, TaskStatus, TaskUpdate, UnitCount, UserIn, UserOut, WeeklySummaryOut,
+    AgendaEntry,
+    ConfirmationRequiredOut,
+    ConfirmedOut,
+    ConfirmIn,
+    DayAgendaOut,
+    EventCreate,
+    EventOut,
+    EventUpdate,
+    In,
+    MonthlyOverviewOut,
+    Out,
+    RecordCreate,
+    RecordOut,
+    RecordUpdate,
+    ReminderCreate,
+    ReminderOut,
+    ReminderUpdate,
+    TagCount,
+    TagRename,
+    TagRenameOut,
+    TaskCreate,
+    TaskOut,
+    TaskStatus,
+    TaskUpdate,
+    TodayOut,
+    UnitCount,
+    UserIn,
+    UserOut,
+    WeeklySummaryOut,
+)
+from procday.service.interface import ServiceInterface
+from procday.service.topics import (
+    AGENDA,
+    DAILY_AGENDA,
+    MONTHLY_OVERVIEW,
+    TAGS,
+    UNITS,
+    WEEKLY_SUMMARY,
+)
+from procday.service.vocabulary import (
+    EVENT_MATCHES,
+    RECORD_ORDERS,
+    TASK_LIST_BY,
+    TASK_ORDERS,
 )
 
 
@@ -26,9 +64,19 @@ ServiceDep = Annotated[ServiceInterface, Depends(get_service)]
 router = APIRouter(prefix="/api")
 
 
+# Calls the service may hold for the user's yes answer 428 instead of running (see /api/confirmations).
+MAY_ASK = {status.HTTP_428_PRECONDITION_REQUIRED: {"model": ConfirmationRequiredOut,
+                                                   "description": "Held until the user confirms"}}
+
+
 def _given(**filters: Any) -> dict[str, Any]:
     """Only the query parameters the client sent, so the service applies its own defaults."""
     return {name: value for name, value in filters.items() if value is not None}
+
+
+@router.get("/today", tags=["user"], operation_id="get_today")
+def today(service: ServiceDep) -> TodayOut:
+    return TodayOut(today=service.today())
 
 
 # User.
@@ -58,11 +106,13 @@ def _item_routes(kind: ItemKind, path: str, create: type[In], update: type[In], 
     def create_item(body: create, service: ServiceDep):  # type: ignore[valid-type]
         return out.model_validate(service.create(kind, **body.to_service()))
 
-    @router.patch(f"/{path}/{{item_id}}", tags=[path], response_model=out, operation_id=f"update_{name}")
+    @router.patch(f"/{path}/{{item_id}}", tags=[path], response_model=out, operation_id=f"update_{name}",
+                  responses=MAY_ASK)
     def update_item(item_id: int, body: update, service: ServiceDep):  # type: ignore[valid-type]
         return out.model_validate(service.update(kind, item_id, **body.to_service()))
 
-    @router.delete(f"/{path}/{{item_id}}", tags=[path], response_model=out, operation_id=f"delete_{name}")
+    @router.delete(f"/{path}/{{item_id}}", tags=[path], response_model=out, operation_id=f"delete_{name}",
+                   responses=MAY_ASK)
     def delete_item(item_id: int, service: ServiceDep):
         return out.model_validate(service.delete(kind, item_id))
 
@@ -105,23 +155,26 @@ def list_records(service: ServiceDep, start: date, end: date, tag: Optional[str]
     return [RecordOut.model_validate(record) for record in service.list(RECORD, **filters)]
 
 
-# Reports. Agenda entries are Timed tasks and events; `item_kind` picks the output shape.
-_ENTRY_OUT: dict[str, type[Out]] = {TASK.name: TaskOut, EVENT.name: EventOut}
+# Items come back Timed; `item_kind` picks the output shape where a result can hold several kinds.
+_ITEM_OUT: dict[str, type[Out]] = {TASK.name: TaskOut, EVENT.name: EventOut, REMINDER.name: ReminderOut,
+                                   RECORD.name: RecordOut}
 
 
-def _entry(item: Any) -> Out:
-    return _ENTRY_OUT[item.item_kind.name].model_validate(item)
+def _item(item: Any) -> Out:
+    return _ITEM_OUT[item.item_kind.name].model_validate(item)
 
+
+# Reports.
 
 @router.get("/reports/agenda", tags=["reports"], operation_id="get_agenda")
 def agenda(service: ServiceDep, start: date, end: date) -> List[AgendaEntry]:
-    return [_entry(item) for item in service.report(AGENDA, start=start, end=end)]
+    return [_item(item) for item in service.report(AGENDA, start=start, end=end)]
 
 
 @router.get("/reports/daily-agenda", tags=["reports"], operation_id="get_daily_agenda")
 def daily_agenda(service: ServiceDep, start: date, end: date) -> List[DayAgendaOut]:
     days = service.report(DAILY_AGENDA, start=start, end=end)
-    return [DayAgendaOut(day=d.day, entries=[_entry(item) for item in d.entries]) for d in days]
+    return [DayAgendaOut(day=d.day, entries=[_item(item) for item in d.entries]) for d in days]
 
 
 @router.get("/reports/weekly-summary", tags=["reports"], operation_id="get_weekly_summary")
@@ -150,6 +203,15 @@ def list_units(service: ServiceDep) -> List[UnitCount]:
     return [UnitCount(name=name, count=count) for name, count in service.report(UNITS)]
 
 
-@router.patch("/tags/{name}", tags=["tags"], operation_id="rename_tag")
+# `:path` lets a tag hold a slash: Starlette decodes %2F before routing.
+@router.patch("/tags/{name:path}", tags=["tags"], operation_id="rename_tag", responses=MAY_ASK)
 def rename_tag(name: str, body: TagRename, service: ServiceDep) -> TagRenameOut:
     return TagRenameOut(renamed=service.rename_tag(name, body.new_name))
+
+
+# Confirmation.
+@router.post("/confirmations", tags=["confirmations"], operation_id="confirm")
+def confirm(body: ConfirmIn, service: ServiceDep) -> ConfirmedOut:
+    """Run a call the service held (a 428 answer) after the user said yes. A token works once and expires."""
+    result = service.confirm(body.token)
+    return TagRenameOut(renamed=result) if isinstance(result, int) else _item(result)

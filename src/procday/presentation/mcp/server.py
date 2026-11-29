@@ -5,6 +5,8 @@ Sensitive calls (Confirm 01) are put to the human through the client, never to i
     MCP 2026-07-28 and later  the tool returns an input-required result asking the client to elicit a yes;
                               the token rides in the sealed request state, and the retried call carries
                               the answer.
+                              The state names the tool too, so it settles only a retry of the call
+                              that raised it.
     earlier MCP versions      the tool asks with `ctx.elicit` and waits.
 """
 
@@ -16,10 +18,20 @@ from typing import Any
 from fastmcp import Context, FastMCP
 from fastmcp.exceptions import ToolError
 from fastmcp.server.dependencies import get_context
-from fastmcp.server.elicitation import AcceptedElicitation, handle_elicit_accept, parse_elicit_response_type
+from fastmcp.server.elicitation import (
+    AcceptedElicitation,
+    handle_elicit_accept,
+    parse_elicit_response_type,
+)
 from fastmcp.tools.base import InputRequiredToolResult, Tool, ToolResult
 from mcp.shared.exceptions import MCPError
-from mcp.types import ElicitRequest, ElicitRequestFormParams, ElicitResult, InputRequiredResult, ToolAnnotations
+from mcp.types import (
+    ElicitRequest,
+    ElicitRequestFormParams,
+    ElicitResult,
+    InputRequiredResult,
+    ToolAnnotations,
+)
 from mcp_types.version import MODERN_PROTOCOL_VERSIONS
 from pydantic import PrivateAttr
 
@@ -67,13 +79,17 @@ class CatalogTool(Tool):
             return _to_mcp(result)
         logger.info(f"MCP: {self.name} asks the user to confirm")
         if _is_modern(ctx):
-            return InputRequiredToolResult(_ask(result.confirmation))
+            return InputRequiredToolResult(_ask(self.name, result.confirmation))
         return await self._elicit(ctx, result.confirmation)
 
     def _answered(self, ctx: Context) -> ToolResult:
         """The retried call of a 2026-07-28 connection, carrying the user's answer."""
+        token = _unseal(ctx.request_state, self.name)
+        if token is None:
+            logger.warning(f"MCP: {self.name} got a request state it did not raise")
+            return _to_mcp(CatalogResult(ok=False, error=NOT_CHANGED))
         answer = (ctx.input_responses or {}).get(CONFIRM_KEY)
-        return self._settle(ctx.request_state, isinstance(answer, ElicitResult) and _approved(answer))
+        return self._settle(token, isinstance(answer, ElicitResult) and _approved(answer))
 
     async def _elicit(self, ctx: Context, pending: PendingConfirmation) -> ToolResult:
         try:
@@ -88,6 +104,21 @@ class CatalogTool(Tool):
         return _to_mcp(self._catalog.confirm(token) if approved else CatalogResult(ok=False, error=NOT_CHANGED))
 
 
+def _seal(tool: str, token: str) -> str:
+    """The request state for a held call: its token, bound to the tool that raised it."""
+    return json.dumps({"tool": tool, "token": token})
+
+
+def _unseal(state: str, tool: str) -> str | None:
+    """The token in `state` if `tool` raised it, else None."""
+    try:
+        sealed = json.loads(state)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(sealed, dict) or sealed.get("tool") != tool or not isinstance(sealed.get("token"), str):
+        return None
+    return sealed["token"]
+
 
 def _is_modern(ctx: Context) -> bool:
     """True on MCP versions where a server can no longer push requests to the client."""
@@ -95,10 +126,10 @@ def _is_modern(ctx: Context) -> bool:
     return request is not None and request.protocol_version in MODERN_PROTOCOL_VERSIONS
 
 
-def _ask(pending: PendingConfirmation) -> InputRequiredResult:
+def _ask(tool: str, pending: PendingConfirmation) -> InputRequiredResult:
     question = ElicitRequest(params=ElicitRequestFormParams(message=pending.question,
                                                             requested_schema=APPROVAL.schema))
-    return InputRequiredResult(input_requests={CONFIRM_KEY: question}, request_state=pending.token)
+    return InputRequiredResult(input_requests={CONFIRM_KEY: question}, request_state=_seal(tool, pending.token))
 
 
 def _approved(answer: ElicitResult) -> bool:

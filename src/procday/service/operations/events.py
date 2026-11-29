@@ -4,7 +4,17 @@ from typing import Optional
 
 from procday.domain.item import EVENT_STATUSES
 from procday.domain.kinds import EVENT
-from procday.service.operations.base import Fields, Notes, Recurrence, Tags, Title, choice, clock, day, item_operations
+from procday.service.operations.base import (
+    Fields,
+    Notes,
+    Recurrence,
+    Tags,
+    Title,
+    choice,
+    clock,
+    day,
+    item_operations,
+)
 from procday.service.vocabulary import EVENT_MATCHES
 
 
